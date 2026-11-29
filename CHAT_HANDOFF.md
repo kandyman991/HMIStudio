@@ -530,3 +530,17 @@ Independent PR #40 review confirmed that Kotlin signs the finalized manifest byt
   - All 7 existing §8 interop fixtures emit **100% byte-for-byte identical** archives and `packageId`s. Added optional `--f01-f02-boundaries` fixture `f01_f02_boundaries_v10_signed_seq1.hmipkg` (`1846 B`, `packageId = 8cf7abe0c24f1026712ca31b05ed2fee078450ebad3fd2ea28860e688a410ef9`, archive SHA-256 `30ec7b88efbc95fb781812509cc2978e8586a4b82cc6f1459b5b1c78a1a1e843`).
 - **Pending Legion execution (environment gap):** Private HMI Forge (`92a612d104693800d7119ee4dc0114636b19002f`) and the `hmistudio-api-26` emulator are unavailable in this cloud VM. Focused Kotlin JVM and Android API 26 differential regression tests on the corrected commit (`--f01-f02-boundaries`) must run on the owner's Legion machine and be recorded before final P1 sign-off.
 - **Next exact action:** Verify exact-head hosted CI on PR #40, run the focused Legion JVM & Android API 26 differential regression against this exact commit, and complete final independent P1 review. Retain `RUST-05` reservation; keep PR #40 draft; do not merge or start P2.
+
+## REUSE-04 P1 Legion JVM & Android API 26 F01/F02 boundary validation — 2026-11-29
+
+- **Tested revisions:** Rust PR #40 head `de5010ef68b94e3d15c202d4933a53010d82a7e1` vs. pinned private HMI Forge `92a612d104693800d7119ee4dc0114636b19002f` on OpenJDK `21.0.13.1`, Gradle `9.5.0`, and `hmistudio-api-26` emulator (`ro.build.version.sdk=26`, `Build.VERSION.SDK_INT=26`, Android `8.0.0`, `x86_64`). Private harness code remains strictly in the private checkout outside this public repository.
+- **Boundary fixture verified identical on both platforms:** Generated via `emit_interop_fixtures --f01-f02-boundaries` -> `f01_f02_boundaries_v10_signed_seq1.hmipkg` (`1846 B`, archive SHA-256 `30ec7b88efbc95fb781812509cc2978e8586a4b82cc6f1459b5b1c78a1a1e843`, admitted `packageId = 8cf7abe0c24f1026712ca31b05ed2fee078450ebad3fd2ea28860e688a410ef9`).
+- **Focused validation results (see `docs/RUNTIME_PACKAGES.md` §9):**
+  - **Kotlin JVM (`:runtime:jvmTest`, `Reuse04P1InteropTest`):** **4 passed, 0 failed, 0 skipped** (`goldenDifferentialComparisonAgainstKotlinRuntimePackagesBuild`, `jvmPackageAdmissionAcceptsValidRustSignedPackagesAndEnforcesSequenceAndPolicy`, `jvmPackageAdmissionRejectsAllTamperedAndMalformedRustPackages`, `jvmAdmitsAndDecodesF01F02WritePolicyBoundaries`).
+  - **Android API 26 (`:runtime-android:connectedDebugAndroidTest`, `Reuse04P1AndroidAdmissionTest`, SDK 26):** **4 passed, 0 failed, 0 skipped** (`verifyRunningOnAndroidApi26`, `androidApi26AdmitsValidRustSignedPackagesAndEnforcesSequenceAndPolicy`, `androidApi26RejectsAllTamperedAndMalformedRustPackages`, `androidApi26AdmitsAndDecodesF01F02WritePolicyBoundaries`).
+  - **Decoded Kotlin `WriteCommand` objects asserted on both platforms** (via real `RuntimePackages.read`, `HmiProjectValidator.validate`, fresh test store, trusted synthetic TV1 publisher, and real `PackageAdmission`):
+    - `tag-pulse-min`: `MOMENTARY`, `pulseMs=100`, `confirm=false`
+    - `tag-pulse-max`: `MOMENTARY`, `pulseMs=5000`, `confirm=true`
+    - `tag-sp-i64`: `SETPOINT`, `min=-9007199254740992`, `max=9007199254740994`, `step=2`
+    - `tag-sp-f64`: `SETPOINT`, `min=-12.5`, `max=12.5`, `step=0.5`
+- **Next exact action:** Verify hosted CI on the final PR #40 head and leave PR #40 in draft for independent sign-off. Retain `RUST-05` reservation; stop before merge or P2.

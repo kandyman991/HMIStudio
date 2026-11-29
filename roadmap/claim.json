@@ -1,0 +1,14 @@
+{
+  "milestone": "REUSE-04",
+  "owner": "Antigravity",
+  "branch": "feat/reuse-04-p2-runtime-semantics",
+  "scope": [
+    "crates/legacy-import/src/package.rs",
+    "crates/runtime-package/",
+    "docs/RUNTIME_PACKAGES.md",
+    "src/layout-preview.ts",
+    "src/main.tsx",
+    "tests/"
+  ],
+  "observedAt": "2026-11-29T21:17:54Z"
+}

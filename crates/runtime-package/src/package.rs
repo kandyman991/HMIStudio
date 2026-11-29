@@ -591,9 +591,9 @@ pub fn verify_signed_package_archive(
 ) -> Result<VerifiedPackageSummary, PackageBuildError> {
     let decoded = decode_runtime_package_for_verification(archive_bytes)
         .map_err(|e| PackageBuildError::SelfVerificationFailed(format!("{e:?}")))?;
-    let (manifest_bytes, signature_bytes) = decoded.signed_entries().ok_or_else(|| {
-        PackageBuildError::SelfVerificationFailed("archive is not signed".into())
-    })?;
+    let (manifest_bytes, signature_bytes) = decoded
+        .signed_entries()
+        .ok_or_else(|| PackageBuildError::SelfVerificationFailed("archive is not signed".into()))?;
     let manifest: PackageManifest = serde_json::from_slice(manifest_bytes)
         .map_err(|_| PackageBuildError::SelfVerificationFailed("invalid manifest".into()))?;
     let sequence = manifest

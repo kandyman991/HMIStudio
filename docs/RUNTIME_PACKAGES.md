@@ -304,3 +304,48 @@ The engineering preview's Box alignment is covered by a browser regression using
 The PR #42 baseline at `970dfaf` pinned `ed25519-dalek 2.2.0` and locked `curve25519-dalek 4.1.3`. RUSTSEC-2026-0620 requires 5.1.0 or later on the patched release line. The package now pins stable `ed25519-dalek 3.0.0` with the `zeroize` feature and locks `curve25519-dalek 5.1.0`. Package verification calls `verify_strict` on the original manifest bytes.
 
 Cargo audit 0.23.0 reported one vulnerability on the baseline and zero on the corrected runtime-package lockfile. All 16 locked package tests and all-target Clippy passed. Running the same emitter with `--f01-f02-boundaries --format3-nested --format3-parity` on both revisions produced identical bytes and package IDs for all 13 archives. All archive digests match the entries above, including the signed Box archive used by the runtime tests.
+
+## 12. REUSE-04 P2 Phase 3 — Runtime Semantic Integration & Milestone Completion Preparation (2026-11-29)
+
+Phase 2 Compose layout parity PRs merged to `main` after cross-repository acceptance checks: `kandyman991/hmiforge#59` at `4defb4a9d7f46ae5f35c984fdac6195f28bda316` and `kandyman991/HMIStudio#42` at `2e782b979bf5941ed0145677cc37c9b89b3014d9`. The `RUST-05` reservation moved to `feat/reuse-04-p2-runtime-semantics`.
+
+### Scope Delivered (Phase 3A–E)
+- **A. Industrial runtime semantics:** `build_canonical_signed_package_with_resources` supports format-3 `LIVE` mode (unconditionally refusing quarantined projects, requiring valid external connection + mapped tag, and enforcing F01/F02 write policy bounds). The private Kotlin runtime (`kandyman991/hmiforge#60`, head `0f507c7e4f84f31f3aee602d2553cd003cfc63ef`) decodes canonical `connections`, typed `tags`, and `v2.industrial` (`ConnectionPolicy`, `TagWritePolicy`, `SecurityPolicy`, screen/node permissions) directly into existing `HmiProject` / `LiveData` / `WriteController` / `OperatorAccess` / `AccessRules` / `RuntimeController` abstractions with zero parallel runtime architectures.
+- **B. Expressions & operator interactions:** Bounded, deterministic `CanonicalExpressionEvaluator` propagates `Quality.UNCERTAIN` and `Quality.BAD` fail-closed on stale tags, connection loss, or division by zero. Canonical `events`/`actions` (`navigate`, `back`, `openPopup`, `closePopup`, `writeTag`, `toggleTag`, `stepTag`) and `locks` route through `RuntimeController` and `RuntimeRoot`.
+- **C. Presentation semantics:** Format-3 packages carry B5-07-verified embedded resources under `assets/<resource-id>` (listed in `manifest.files` with SHA-256 + byte size and covered by the Ed25519 manifest signature; max 28 assets, `MAX_ENTRIES = 32` for format 3 while format 1 and 2 remain strictly restricted to `manifest.json`, `project.json`, `runtime.json`, and optional `signature.json`). `CanonicalScreenView` renders `ProjectTheme` tokens, verified PNG/JPEG/SVG `ProjectAsset`s via Compose-native `AssetImage`, and live `CanonicalLocalization` (`textKey`) language switching (`RuntimeController.selectLocale`).
+- **D. Remaining layout semantics (Compose-native, zero `Canvas`):** Extended both `src/layout-preview.ts` (`nodeStyle`, `previewLimit`, `computePreviewBounds`) and `CanonicalScreenView` (`hmi-ui`) with `Grid` (fixed/fraction/auto tracks, `columnGap`/`rowGap`, `gridCell` spans), `Scroll` (`vertical`/`horizontal`/`both`), `Instance` (depth-bounded `ComponentDefinition` expansion), and wrapped `Row`/`Column` (`wrap = true`).
+
+### Phase 3 Deterministic Fixtures (`emit_interop_fixtures --format3-phase3`)
+All 13 prior fixtures remain byte-identical. Two new signed format-3 fixtures cover Phase 3A–E:
+
+| Fixture | Format | Size | `packageId` | Archive SHA-256 |
+| --- | --- | ---: | --- | --- |
+| `format3_phase3_industrial_live.hmipkg` | 3 (TV1, seq 1, `LIVE`, B5-07 PNG `assets/res-logo`) | 2929 B | `57bc413995b5809ff73b551481a005e38dfcf1fff8de0e3d4c37924e34fc443a` | `dcce92c6c4f3f37d81493c335eb13a329e33b3d9fe056e2655ac516080100782` |
+| `format3_phase3_layouts_full.hmipkg` | 3 (TV1, seq 1, `SIMULATED`, `Grid`/`Instance`/`Row(wrap)`/`Scroll`) | 1966 B | `1094db0bdc019690d425944340e1b8298a58e6a2d6514e11e2546b3e2db24bd0` | `19b38813c23c7950fcd0779016c48d8bd0fc95ab97b3beef268ab4fe2434d1fc` |
+
+### Verified Cross-Platform Test Results
+- **Rust (`crates/runtime-package`):** `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, `cargo test --locked` **17 passed, 0 failed, 0 skipped** (5 unit + 8 `compiler` + 4 `format3` incl. `format3_live_with_b5_07_assets_and_write_policy_fail_closed`).
+- **Frontend (`src/layout-preview.ts`, `tests/layout-preview.test.mjs`):** `npx tsc --noEmit` PASS; **11 passed, 0 failed, 0 skipped** (incl. `Grid`, `Scroll`, `Instance`, wrapped `Row`/`Column`, and fail-closed refusal cases).
+- **Kotlin JVM (`kandyman991/hmiforge#60`, `0f507c7e`):**
+  - `:core:jvmTest`: **245 passed, 0 failed, 0 skipped** (format-1/2 regressions green).
+  - `:hmi-ui:jvmTest`: **9 passed, 0 failed, 0 skipped** (incl. `CanonicalPhase3LayoutParityTest` verifying all 13 boxes of `format3_phase3_layouts_full.hmipkg` within `<= 1.0 dp`; zero `Canvas(` calls in `CanonicalScreenRenderer.kt`).
+  - `:runtime:jvmTest`: **54 passed, 0 failed, 0 skipped** (incl. `CanonicalPhase3E2eRuntimeTest`: signed `LIVE` admission, industrial mappings + Momentary/Maintained/Setpoint write policies, SecurityModel, dark theme, B5-07 PNG asset, live `en` -> `de` localization switch, screen navigation `scr-main` -> `scr-detail` -> `scr-main`, unauthorized write refusal, expression evaluation with `UNCERTAIN`/`BAD`/div-by-zero propagation, tampered asset refusal, untrusted signature refusal).
+- **Android API 26 (`:runtime-android:connectedDebugAndroidTest` on `hmistudio-api-26`, `ro.build.version.sdk = 26`):** **19 executed: 13 passed, 0 failed, 6 skipped** (incl. `CanonicalPhase3AndroidE2eTest` **2/2 PASS** covering `LIVE` admission, B5-07 PNG asset, `en` -> `de` switching, screen navigation, and `Grid`/`Instance`/wrapped `Row`/`Scroll` parity `<= 1.0 dp`; the 6 skipped cases are native engine-binary tests that skip when no native engine binary is bundled in the debug APK).
+
+### O-11 Evaluation — Generated Kotlin Export (Requirement Retained)
+Under milestone criterion **O-11**, generated Kotlin source export was evaluated against the completed format-3 canonical runtime architecture:
+- **Finding:** Format-3 `.hmipkg` packages now execute canonical schema-v2 screens, layouts (`Column`, `Row`, `Box`, `Absolute`, `Grid`, `Scroll`, `Instance`, wrapping), live/simulated bindings, expressions, operator interactions, access control, themes, localization, and B5-07 assets directly inside the existing Compose Multiplatform runtime on JVM and Android API 26+ without code generation.
+- **Disposition:** The O-11 requirement is **retained, not removed**. Generated Kotlin export is not required for runtime execution of canonical projects, but remains an explicit owner-controlled requirement for static/offline/auditable Kotlin source export if desired. Any deferral or closure of O-11 requires explicit owner sign-off during REUSE-04 acceptance.
+
+### Remaining Gaps Against REUSE-04 & RUST-05 Acceptance Criteria
+1. **Independent review & merge of Phase 3 PRs:** Both `kandyman991/hmiforge#60` and the paired `HMIStudio` Phase 3 draft PR are intentionally left open for comprehensive independent review prior to merge.
+2. **Manual Windows & Android acceptance (RUST-05):** Interactive operator validation on Windows desktop and an Android API 26+ device/emulator has not yet been signed off by the owner.
+3. **Bundled native communication engine binary on Android:** Six existing `EngineOnAndroidTest` / `LiveRuntimeOnAndroidTest` cases skip in the debug APK until the native engine binary is bundled and exercised against a live OPC UA / Modbus TCP / S7 test server.
+4. **Owner sign-off on O-11:** Formal owner disposition on whether generated Kotlin export is implemented before REUSE-04 closure or deferred to a follow-up milestone.
+
+### Manual Windows & Android Acceptance Procedure (RUST-05)
+1. **Build & sign on Windows (HMIStudio):** Open a canonical schema-v2 project containing a `LIVE` connection, writable Momentary/Maintained/Setpoint tags, a B5-07 PNG/SVG asset, `en`/`de` localization strings, and a `Grid`/`Scroll`/`Instance`/wrapped `Row` screen. Export a signed format-3 `.hmipkg` and record its `packageId` and SHA-256.
+2. **Admit & run on Windows/JVM and Android API 26+ runtime:** Pair the publisher public key in the runtime trust store, deploy the signed `.hmipkg`, and verify admission succeeds with matching `packageId` and zero validation errors.
+3. **Verify presentation & layouts:** Confirm dark/light theme colors, B5-07 image rendering, responsive layout parity across window/screen resizes, and live language switching (`en` <-> `de`).
+4. **Verify operator interactions & security:** Confirm screen navigation (`Main` -> `Detail` -> `Back`), verify writes are locked/refused when logged out, log in with an operator role, arm live control, and verify Momentary/Maintained/Setpoint confirmation prompts and write execution.
+5. **Verify fault & tamper fail-closed behavior:** Simulate connection loss and confirm stale/bad values show explicit degraded indicators (`---` / `?`); attempt to admit a package with a modified asset byte or untrusted signature and confirm immediate fail-closed refusal.

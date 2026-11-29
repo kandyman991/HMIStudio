@@ -797,7 +797,7 @@ Records · [docs/reuse/REUSE\_MILESTONE\_PLAN.md](reuse/REUSE_MILESTONE_PLAN.md)
 <a id="reuse-04"></a>
 ### REUSE-04 — Runtime compatibility
 
-**In progress** · P1 (PR #40) and P2 Phase 1 format-3 decoder (PR #41 / HMIForge #58) merged to main. REUSE-04 remains in\_progress for P2 Phase 2: Compose semantic layout rendering parity (Column/Row/Box/Absolute, nested hierarchy, sizing/alignment/padding/spacing, clipping, visibility, resizing) implemented and differentially verified on JVM (8/8 hmi-ui, 245/245 core, 49/49 runtime) and Android API 26 (8/8, max delta \<= 0.667 dp).
+**In progress** · P1 (PR #40), P2 Phase 1 format-3 decoder (PR #41 / HMIForge #58), and P2 Phase 2 Compose layout parity (PR #42 / HMIForge #59) merged to main. REUSE-04 remains in\_progress for P2 Phase 3 (Runtime semantic integration): format-3 LIVE connections/tags/write policies, security, expressions, actions, themes, B5-07 embedded assets, localization switching, and Grid/Scroll/Instance/wrapped Row & Column implemented and verified E2E on Rust (17/17), frontend (11/11), JVM (245 core, 9 hmi-ui, 54 runtime), and Android API 26 (13 pass, 0 fail, 6 skip). Draft PRs open for independent review; O-11 evaluation and manual Windows/Android acceptance procedure documented.
 
 **Acceptance criteria**
 
@@ -812,7 +812,7 @@ Records · [docs/reuse/REUSE\_MILESTONE\_PLAN.md](reuse/REUSE_MILESTONE_PLAN.md)
 
 **Parent** · RUST-05
 
-**Assignment** · Antigravity, feat/reuse-04-p2-compose-layout-parity (recorded 2026-11-29T14:20:58Z)
+**Assignment** · Antigravity, feat/reuse-04-p2-runtime-semantics (recorded 2026-11-29T18:27:57Z)
 
 Records · [docs/reuse/REUSE\_MILESTONE\_PLAN.md](reuse/REUSE_MILESTONE_PLAN.md) · [docs/RUNTIME\_PACKAGES.md](RUNTIME_PACKAGES.md)
 
@@ -832,6 +832,7 @@ Records · [docs/reuse/REUSE\_MILESTONE\_PLAN.md](reuse/REUSE_MILESTONE_PLAN.md)
 - 2026-11-29 · handoff · Merged Phase 1 format-3 decoder PRs (HMIForge #58 at 0ed63462, HMIStudio #41 at 2ea51c8a), moved RUST-05 reservation to feat/reuse-04-p2-compose-layout-parity, and delivered Phase 2 Compose semantic layout rendering parity (Column/Row/Box/Absolute, nested hierarchy, sizing/alignment/padding/spacing, clipping, visibility, resizing). Differentially verified real Compose bounds against engineering preview reference boxes (\<= 1.0 dp tolerance) across 3 deterministic format-3 fixtures on JVM (8/8 hmi-ui, 245/245 core, 49/49 runtime) and Android API 26 (8/8 on hmistudio-api-26, max delta 0.0 dp on 800x480/600x400/1280x720 and 0.667 dp on 480x320). Private draft PR #59 (703571c9) open; REUSE-04 remains in\_progress. · [docs/RUNTIME\_PACKAGES.md](RUNTIME_PACKAGES.md)
 - 2026-11-29 · handoff · Corrected Box alignment in the engineering preview and added a Chromium workspace DOM check using the signed 600×400 fixture. The paired runtime change routes admitted format-3 screens through RuntimeRoot and checks operator-screen bounds against the seven DOM rectangles. · [docs/RUNTIME\_PACKAGES.md](RUNTIME_PACKAGES.md)
 - 2026-11-29 · handoff · Updated the signing dependency for RUSTSEC-2026-0620. The locked package tests and audit pass. All 13 deterministic archives and their package IDs match the reviewed producer. PR #42 and private runtime PR #59 remain open for review. · [docs/RUNTIME\_PACKAGES.md](RUNTIME_PACKAGES.md)
+- 2026-11-29 · handoff · Merged Phase 2 PRs (HMIForge #59 at 4defb4a9, HMIStudio #42 at 2e782b97), transferred RUST-05 reservation to feat/reuse-04-p2-runtime-semantics, and delivered Phase 3 (Runtime semantic integration & milestone completion prep): format-3 LIVE connections/tags/F01-F02 write policies/security, CanonicalExpressionEvaluator with fail-closed quality propagation, operator actions/navigation/locks, themes, B5-07 embedded assets, live en/de localization switching, and Grid/Scroll/Instance/wrapped Row & Column (Compose-native, zero Canvas). Verified Rust 17/17, frontend 11/11, JVM core 245/245, hmi-ui 9/9, runtime 54/54, and Android API 26 13 PASS / 0 FAIL / 6 SKIP. Documented O-11 evaluation (requirement retained), remaining gaps, and manual Windows/Android acceptance procedure. Private draft PR #60 (0f507c7e) and paired HMIStudio draft PR remain open for comprehensive independent review; REUSE-04 remains in\_progress. · [docs/RUNTIME\_PACKAGES.md](RUNTIME_PACKAGES.md)
 
 <a id="reuse-05"></a>
 ### REUSE-05 — Deployment Modes A and B

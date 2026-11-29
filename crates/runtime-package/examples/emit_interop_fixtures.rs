@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use hmi_project_model::id::{
-    ConnectionId, EnumerationId, NodeId, PermissionId, ProjectId, ResourceId, RoleId, ScreenId,
-    TagId, UnitId,
+    ComponentDefinitionId, ConnectionId, EnumerationId, NodeId, PermissionId, ProjectId,
+    ResourceId, RoleId, ScreenId, TagId, ThemeId, UnitId,
 };
 use hmi_project_model::load_project;
 use hmi_project_model::model::v2::{
@@ -22,15 +22,17 @@ use hmi_project_model::model::v2::{
 };
 use hmi_project_model::model::v2_bindings::{EnumerationDefinition, EnumerationEntry};
 use hmi_project_model::model::{
-    Alignment, Arrangement, ComponentKind, Connection, CrossAlignment, DataType, DriverKind,
-    Element, EngineeringUnit, Insets, LocalizedText, Node, Position, Project, Resource,
-    ResourceKind, Screen, ScreenKind, Size, Tag, TagAccess, Visibility,
+    Action, Alignment, Arrangement, BindingMode, BindingSource, ComponentDefinition, ComponentKind,
+    Connection, CrossAlignment, DataType, DriverKind, Element, EngineeringUnit, EventHandler,
+    EventKind, GridCell, Insets, LocalizedText, Node, Position, Project, PropertyBinding, Resource,
+    ResourceKind, Screen, ScreenKind, ScrollDirection, Size, Tag, TagAccess, TagRef, Theme, Track,
+    Visibility,
 };
 use hmi_runtime_package::{
-    build_canonical_signed_package, build_canonical_unsigned_package, build_signed_package,
-    build_unsigned_package, compile_project, BuiltPackage, CompileMode, CompileOptions,
-    Compression, Ed25519TestSigner, RuntimeSettings, RuntimeValues, SignedPackageMeta,
-    UnsignedPackageMeta,
+    build_canonical_signed_package, build_canonical_signed_package_with_resources,
+    build_canonical_unsigned_package, build_signed_package, build_unsigned_package,
+    compile_project, BuiltPackage, CompileMode, CompileOptions, Compression, Ed25519TestSigner,
+    RuntimeSettings, RuntimeValues, SignedPackageMeta, UnsignedPackageMeta,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -912,6 +914,564 @@ fn build_format3_parity_responsive() -> Result<Project, String> {
     ))
 }
 
+fn build_format3_phase3_industrial_live() -> Result<(Project, BTreeMap<String, Vec<u8>>), String> {
+    let conn_id = ConnectionId::new("conn-loop").map_err(|e| e.to_string())?;
+    let tag_run = TagId::new("tag-running").map_err(|e| e.to_string())?;
+    let tag_sp = TagId::new("tag-setpoint").map_err(|e| e.to_string())?;
+    let tag_mode = TagId::new("tag-auto-mode").map_err(|e| e.to_string())?;
+    let tag_temp = TagId::new("tag-temp").map_err(|e| e.to_string())?;
+    let res_logo = ResourceId::new("res-logo").map_err(|e| e.to_string())?;
+    let scr_main_id = ScreenId::new("scr-main").map_err(|e| e.to_string())?;
+    let scr_detail_id = ScreenId::new("scr-detail").map_err(|e| e.to_string())?;
+
+    let mut header = Node::new(
+        NodeId::new("n-title").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Text,
+        },
+    );
+    header.layout.width = Size::fill();
+    header.layout.height = Size::fixed(40.0);
+    header
+        .properties
+        .insert("text".into(), json!({"textKey": "title.main"}));
+
+    let mut logo = Node::new(
+        NodeId::new("n-logo").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Image,
+        },
+    );
+    logo.layout.width = Size::fixed(32.0);
+    logo.layout.height = Size::fixed(32.0);
+    logo.properties.insert("source".into(), json!("res-logo"));
+
+    let mut ind_run = Node::new(
+        NodeId::new("n-run-ind").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Indicator,
+        },
+    );
+    ind_run.layout.width = Size::fixed(180.0);
+    ind_run.layout.height = Size::fixed(36.0);
+    ind_run
+        .properties
+        .insert("label".into(), json!({"textKey": "label.pump"}));
+    ind_run.bindings.push(PropertyBinding {
+        property: "active".into(),
+        source: BindingSource::Tag(tag_run.clone()),
+        member: None,
+        mode: BindingMode::Read,
+        transform: None,
+    });
+
+    let mut temp_disp = Node::new(
+        NodeId::new("n-temp-disp").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::NumericDisplay,
+        },
+    );
+    temp_disp.layout.width = Size::fixed(140.0);
+    temp_disp.layout.height = Size::fixed(36.0);
+    temp_disp.bindings.push(PropertyBinding {
+        property: "value".into(),
+        source: BindingSource::Tag(tag_temp.clone()),
+        member: None,
+        mode: BindingMode::Read,
+        transform: None,
+    });
+
+    let mut start_btn = Node::new(
+        NodeId::new("n-start-btn").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Button,
+        },
+    );
+    start_btn.layout.width = Size::fixed(140.0);
+    start_btn.layout.height = Size::fixed(40.0);
+    start_btn
+        .properties
+        .insert("text".into(), json!({"textKey": "btn.start"}));
+    start_btn
+        .properties
+        .insert("behavior".into(), json!("momentary"));
+    start_btn.events.push(EventHandler {
+        event: EventKind::Click,
+        confirm: None,
+        actions: vec![Action::WriteTag {
+            target: TagRef::Tag(tag_run.clone()),
+            member: None,
+            value: json!(true),
+        }],
+    });
+
+    let mut nav_btn = Node::new(
+        NodeId::new("n-nav-detail").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Button,
+        },
+    );
+    nav_btn.layout.width = Size::fixed(140.0);
+    nav_btn.layout.height = Size::fixed(40.0);
+    nav_btn
+        .properties
+        .insert("text".into(), json!({"textKey": "btn.details"}));
+    nav_btn.events.push(EventHandler {
+        event: EventKind::Click,
+        confirm: None,
+        actions: vec![Action::Navigate {
+            screen: scr_detail_id.clone(),
+        }],
+    });
+
+    let mut root = Node::new(
+        NodeId::new("n-main-root").map_err(|e| e.to_string())?,
+        Element::Column {
+            arrangement: Arrangement::Start,
+            alignment: CrossAlignment::Start,
+            spacing: 10.0,
+            wrap: false,
+        },
+    );
+    root.layout.width = Size::fixed(800.0);
+    root.layout.height = Size::fixed(480.0);
+    root.layout.padding = Insets::all(16.0);
+    root.children
+        .extend([header, logo, ind_run, temp_disp, start_btn, nav_btn]);
+
+    let scr_main = Screen {
+        id: scr_main_id.clone(),
+        name: "Main".into(),
+        kind: ScreenKind::Page,
+        title: Some(LocalizedText::Literal("Plant Main".into())),
+        design_profile: None,
+        events: Vec::new(),
+        root,
+        extensions: BTreeMap::new(),
+    };
+
+    let mut detail_lbl = Node::new(
+        NodeId::new("n-detail-lbl").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Text,
+        },
+    );
+    detail_lbl.layout.width = Size::fill();
+    detail_lbl.layout.height = Size::fixed(40.0);
+    detail_lbl
+        .properties
+        .insert("text".into(), json!({"textKey": "title.detail"}));
+
+    let mut back_btn = Node::new(
+        NodeId::new("n-back-btn").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Button,
+        },
+    );
+    back_btn.layout.width = Size::fixed(120.0);
+    back_btn.layout.height = Size::fixed(40.0);
+    back_btn.properties.insert("text".into(), json!("Back"));
+    back_btn.events.push(EventHandler {
+        event: EventKind::Click,
+        confirm: None,
+        actions: vec![Action::Navigate {
+            screen: scr_main_id,
+        }],
+    });
+
+    let mut detail_root = Node::new(
+        NodeId::new("n-detail-root").map_err(|e| e.to_string())?,
+        Element::Column {
+            arrangement: Arrangement::Start,
+            alignment: CrossAlignment::Start,
+            spacing: 12.0,
+            wrap: false,
+        },
+    );
+    detail_root.layout.width = Size::fixed(800.0);
+    detail_root.layout.height = Size::fixed(480.0);
+    detail_root.layout.padding = Insets::all(16.0);
+    detail_root.children.extend([detail_lbl, back_btn]);
+
+    let scr_detail = Screen {
+        id: scr_detail_id,
+        name: "Detail".into(),
+        kind: ScreenKind::Page,
+        title: Some(LocalizedText::Literal("Plant Detail".into())),
+        design_profile: None,
+        events: Vec::new(),
+        root: detail_root,
+        extensions: BTreeMap::new(),
+    };
+
+    let mut project = Project::new(
+        ProjectId::new("prj-phase3-live").map_err(|e| e.to_string())?,
+        "Phase3 Industrial Live",
+        scr_main,
+    );
+    project.screens.push(scr_detail);
+
+    project.connections.push(Connection {
+        id: conn_id.clone(),
+        name: "Simulated Loopback PLC".into(),
+        driver: DriverKind::Simulator,
+        endpoint: None,
+        parameters: BTreeMap::new(),
+        credential_ref: None,
+        extensions: BTreeMap::new(),
+    });
+    project.v2.industrial.connections.push(ConnectionPolicy {
+        connection: conn_id.clone(),
+        driver: DriverKindV2::Loopback,
+        commissioning_allowed: false,
+    });
+
+    project.tags.push(Tag {
+        id: tag_run.clone(),
+        name: "Pump/Running".into(),
+        data_type: DataType::Bool,
+        connection: Some(conn_id.clone()),
+        address: Some("pump.running".into()),
+        access: TagAccess::ReadWrite,
+        unit: None,
+        range: None,
+        initial_value: Some(json!(false)),
+        scan_rate_ms: 250,
+        description: None,
+        extensions: BTreeMap::new(),
+    });
+    project.tags.push(Tag {
+        id: tag_sp.clone(),
+        name: "Pump/Setpoint".into(),
+        data_type: DataType::Float64,
+        connection: Some(conn_id.clone()),
+        address: Some("pump.setpoint".into()),
+        access: TagAccess::ReadWrite,
+        unit: None,
+        range: None,
+        initial_value: Some(json!(2.5)),
+        scan_rate_ms: 250,
+        description: None,
+        extensions: BTreeMap::new(),
+    });
+    project.tags.push(Tag {
+        id: tag_mode.clone(),
+        name: "Pump/AutoMode".into(),
+        data_type: DataType::Bool,
+        connection: Some(conn_id.clone()),
+        address: Some("pump.autoMode".into()),
+        access: TagAccess::ReadWrite,
+        unit: None,
+        range: None,
+        initial_value: Some(json!(true)),
+        scan_rate_ms: 250,
+        description: None,
+        extensions: BTreeMap::new(),
+    });
+    project.tags.push(Tag {
+        id: tag_temp.clone(),
+        name: "Pump/Temp".into(),
+        data_type: DataType::Float64,
+        connection: Some(conn_id),
+        address: Some("pump.temp".into()),
+        access: TagAccess::Read,
+        unit: None,
+        range: None,
+        initial_value: Some(json!(42.5)),
+        scan_rate_ms: 250,
+        description: None,
+        extensions: BTreeMap::new(),
+    });
+
+    project.v2.industrial.tags.push(TagWritePolicy {
+        tag: tag_run,
+        command: CommandKind::Momentary,
+        confirmation_required: false,
+        critical: false,
+        write_confirmed: true,
+        pulse_ms: Some(500),
+        limits: WriteLimits::default(),
+    });
+    project.v2.industrial.tags.push(TagWritePolicy {
+        tag: tag_mode,
+        command: CommandKind::Maintained,
+        confirmation_required: true,
+        critical: false,
+        write_confirmed: true,
+        pulse_ms: None,
+        limits: WriteLimits::default(),
+    });
+    project.v2.industrial.tags.push(TagWritePolicy {
+        tag: tag_sp,
+        command: CommandKind::Setpoint,
+        confirmation_required: true,
+        critical: false,
+        write_confirmed: true,
+        pulse_ms: None,
+        limits: WriteLimits {
+            min: Some(serde_json::Number::from_f64(-12.5).ok_or("min")?),
+            max: Some(serde_json::Number::from_f64(12.5).ok_or("max")?),
+            step: Some(serde_json::Number::from_f64(0.5).ok_or("step")?),
+        },
+    });
+
+    let perm_op = PermissionId::new("perm-operate").map_err(|e| e.to_string())?;
+    let role_op = RoleId::new("role-operator").map_err(|e| e.to_string())?;
+    project.v2.industrial.security = SecurityPolicy {
+        permissions: vec![Permission {
+            id: perm_op.clone(),
+            name: "Operate".into(),
+        }],
+        roles: vec![Role {
+            id: role_op,
+            name: "Operator".into(),
+            permissions: vec![perm_op],
+        }],
+        ..SecurityPolicy::default()
+    };
+
+    project.localization.default_locale = "en".into();
+    project.localization.locales = vec!["en".into(), "de".into()];
+    project.localization.strings.insert(
+        "title.main".into(),
+        BTreeMap::from([
+            ("en".into(), "Pump Station Main".into()),
+            ("de".into(), "Pumpstation Hauptbild".into()),
+        ]),
+    );
+    project.localization.strings.insert(
+        "title.detail".into(),
+        BTreeMap::from([
+            ("en".into(), "Pump Diagnostics".into()),
+            ("de".into(), "Pumpendiagnose".into()),
+        ]),
+    );
+    project.localization.strings.insert(
+        "label.pump".into(),
+        BTreeMap::from([
+            ("en".into(), "Pump Running".into()),
+            ("de".into(), "Pumpe Laeuft".into()),
+        ]),
+    );
+    project.localization.strings.insert(
+        "btn.start".into(),
+        BTreeMap::from([
+            ("en".into(), "Start".into()),
+            ("de".into(), "Starten".into()),
+        ]),
+    );
+    project.localization.strings.insert(
+        "btn.details".into(),
+        BTreeMap::from([
+            ("en".into(), "Details".into()),
+            ("de".into(), "Details DE".into()),
+        ]),
+    );
+
+    project.themes.push(Theme {
+        id: ThemeId::new("theme-dark").map_err(|e| e.to_string())?,
+        name: "Industrial Dark".into(),
+        dark: true,
+        colors: BTreeMap::from([
+            ("surface".into(), "#0F172A".into()),
+            ("accent".into(), "#2563EB".into()),
+            ("onSurface".into(), "#F8FAFC".into()),
+        ]),
+        typography: BTreeMap::new(),
+        metrics: BTreeMap::new(),
+    });
+
+    project.resources.push(Resource {
+        id: res_logo,
+        kind: ResourceKind::Image,
+        media_type: Some("image/png".into()),
+        path: "assets/res-logo.png".into(),
+        sha256: Some(sha256_hex(VALID_PNG)),
+        extensions: BTreeMap::new(),
+    });
+    let resources = BTreeMap::from([("res-logo".into(), VALID_PNG.to_vec())]);
+
+    Ok((project, resources))
+}
+
+fn build_format3_phase3_layouts_full() -> Result<Project, String> {
+    let def_id = ComponentDefinitionId::new("def-status-card").map_err(|e| e.to_string())?;
+    let mut def_lbl = Node::new(
+        NodeId::new("n-def-lbl").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Text,
+        },
+    );
+    def_lbl.layout.width = Size::fill();
+    def_lbl.layout.height = Size::fixed(24.0);
+    def_lbl.properties.insert("text".into(), json!("Card"));
+    let mut def_root = Node::new(
+        NodeId::new("n-def-root").map_err(|e| e.to_string())?,
+        Element::Column {
+            arrangement: Arrangement::Start,
+            alignment: CrossAlignment::Start,
+            spacing: 4.0,
+            wrap: false,
+        },
+    );
+    def_root.layout.width = Size::fill();
+    def_root.layout.height = Size::fill();
+    def_root.children.push(def_lbl);
+    let comp_def = ComponentDefinition {
+        id: def_id.clone(),
+        name: "Status Card".into(),
+        description: None,
+        category: None,
+        parameters: Vec::new(),
+        root: def_root,
+        extensions: BTreeMap::new(),
+    };
+
+    // 1. Grid (2 columns: fixed 160 + 1fr; 2 rows: fixed 60 + 1fr; gaps 10/8)
+    let mut g_a = Node::new(
+        NodeId::new("n-grid-a").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Rectangle,
+        },
+    );
+    g_a.layout.width = Size::fill();
+    g_a.layout.height = Size::fill();
+    g_a.layout.grid_cell = Some(GridCell {
+        column: 0,
+        row: 0,
+        column_span: 1,
+        row_span: 1,
+    });
+
+    let mut g_b = Node::new(
+        NodeId::new("n-grid-b").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Rectangle,
+        },
+    );
+    g_b.layout.width = Size::fill();
+    g_b.layout.height = Size::fill();
+    g_b.layout.grid_cell = Some(GridCell {
+        column: 1,
+        row: 0,
+        column_span: 1,
+        row_span: 1,
+    });
+
+    let mut g_span = Node::new(
+        NodeId::new("n-grid-span").map_err(|e| e.to_string())?,
+        Element::Instance {
+            definition: def_id,
+            parameters: BTreeMap::new(),
+        },
+    );
+    g_span.layout.width = Size::fill();
+    g_span.layout.height = Size::fill();
+    g_span.layout.grid_cell = Some(GridCell {
+        column: 0,
+        row: 1,
+        column_span: 2,
+        row_span: 1,
+    });
+
+    let mut grid = Node::new(
+        NodeId::new("n-grid").map_err(|e| e.to_string())?,
+        Element::Grid {
+            columns: vec![
+                Track::Fixed { value: 160.0 },
+                Track::Fraction { weight: 1.0 },
+            ],
+            rows: vec![
+                Track::Fixed { value: 60.0 },
+                Track::Fraction { weight: 1.0 },
+            ],
+            column_gap: 10.0,
+            row_gap: 8.0,
+        },
+    );
+    grid.layout.width = Size::fill();
+    grid.layout.height = Size::fixed(160.0);
+    grid.children.extend([g_a, g_b, g_span]);
+
+    // 2. Wrapped Row (3 items of 160x32 with spacing 8 inside 360px -> wraps to 2 rows!)
+    let mut wrap_items = Vec::new();
+    for i in 1..=3 {
+        let mut item = Node::new(
+            NodeId::new(format!("n-wrap-{i}")).map_err(|e| e.to_string())?,
+            Element::Component {
+                kind: ComponentKind::Rectangle,
+            },
+        );
+        item.layout.width = Size::fixed(160.0);
+        item.layout.height = Size::fixed(32.0);
+        wrap_items.push(item);
+    }
+    let mut wrap_row = Node::new(
+        NodeId::new("n-wrap-row").map_err(|e| e.to_string())?,
+        Element::Row {
+            arrangement: Arrangement::Start,
+            alignment: CrossAlignment::Start,
+            spacing: 8.0,
+            wrap: true,
+        },
+    );
+    wrap_row.layout.width = Size::fixed(360.0);
+    wrap_row.layout.height = Size::fixed(80.0);
+    wrap_row.children = wrap_items;
+
+    // 3. Scroll container (vertical, 360x100 viewport over 200px child)
+    let mut scroll_child = Node::new(
+        NodeId::new("n-scroll-inner").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Rectangle,
+        },
+    );
+    scroll_child.layout.width = Size::fill();
+    scroll_child.layout.height = Size::fixed(200.0);
+    let mut scroll = Node::new(
+        NodeId::new("n-scroll").map_err(|e| e.to_string())?,
+        Element::Scroll {
+            direction: ScrollDirection::Vertical,
+        },
+    );
+    scroll.layout.width = Size::fixed(360.0);
+    scroll.layout.height = Size::fixed(100.0);
+    scroll.layout.clip = true;
+    scroll.children.push(scroll_child);
+
+    let mut root = Node::new(
+        NodeId::new("n-full-root").map_err(|e| e.to_string())?,
+        Element::Column {
+            arrangement: Arrangement::Start,
+            alignment: CrossAlignment::Start,
+            spacing: 12.0,
+            wrap: false,
+        },
+    );
+    root.layout.width = Size::fixed(800.0);
+    root.layout.height = Size::fixed(480.0);
+    root.layout.padding = Insets::all(16.0);
+    root.children.extend([grid, wrap_row, scroll]);
+
+    let screen = Screen {
+        id: ScreenId::new("scr-layouts-full").map_err(|e| e.to_string())?,
+        name: "Full Layouts".into(),
+        kind: ScreenKind::Page,
+        title: Some(LocalizedText::Literal("Grid Scroll Instance Wrap".into())),
+        design_profile: None,
+        events: Vec::new(),
+        root,
+        extensions: BTreeMap::new(),
+    };
+    let mut project = Project::new(
+        ProjectId::new("prj-phase3-layouts").map_err(|e| e.to_string())?,
+        "Phase3 Layouts Full",
+        screen,
+    );
+    project.components.push(comp_def);
+    Ok(project)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
     let out_dir = args.first().map(PathBuf::from).ok_or(
@@ -920,6 +1480,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let include_boundaries = args.iter().skip(1).any(|a| a == "--f01-f02-boundaries");
     let include_format3 = args.iter().skip(1).any(|a| a == "--format3-nested");
     let include_parity = args.iter().skip(1).any(|a| a == "--format3-parity");
+    let include_phase3 = args.iter().skip(1).any(|a| a == "--format3-phase3");
     fs::create_dir_all(&out_dir)?;
 
     let tv1 = make_fingerprint_signer(TV1_SEED)?;
@@ -1151,6 +1712,51 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             )?;
             packages.push(write_pkg(&out_dir, file_name, &built)?);
         }
+    }
+
+    if include_phase3 {
+        let (live_proj, live_res) = build_format3_phase3_industrial_live()?;
+        let _ = hmi_project_model::save_project(&live_proj)
+            .map_err(|e| format!("phase3 live_proj validation failed: {e:?}"))?;
+        let live_pkg = build_canonical_signed_package_with_resources(
+            &live_proj,
+            &live_res,
+            live_settings,
+            SignedPackageMeta {
+                version: "3.2.0".into(),
+                created_at_ms: 1_700_000_006_000,
+                created_by: "reuse-04-p2-phase3".into(),
+                sequence: 1,
+            },
+            &tv1,
+            Compression::Deflated,
+            false,
+        )?;
+        let layouts_proj = build_format3_phase3_layouts_full()?;
+        let _ = hmi_project_model::save_project(&layouts_proj)
+            .map_err(|e| format!("phase3 layouts_proj validation failed: {e:?}"))?;
+        let layouts_pkg = build_canonical_signed_package(
+            &layouts_proj,
+            sim_settings,
+            SignedPackageMeta {
+                version: "3.2.0".into(),
+                created_at_ms: 1_700_000_006_100,
+                created_by: "reuse-04-p2-phase3".into(),
+                sequence: 1,
+            },
+            &tv1,
+            Compression::Deflated,
+        )?;
+        packages.push(write_pkg(
+            &out_dir,
+            "format3_phase3_industrial_live.hmipkg",
+            &live_pkg,
+        )?);
+        packages.push(write_pkg(
+            &out_dir,
+            "format3_phase3_layouts_full.hmipkg",
+            &layouts_pkg,
+        )?);
     }
 
     let meta = json!({

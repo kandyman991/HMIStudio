@@ -5,10 +5,14 @@
 //! `runtime.json`, and `signature.json` for format 2), 4-space pretty-printed
 //! `manifest.json`, and exact `packageId` digests matching HMI Forge format 1/2.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Write};
 
 use hmi_legacy_import::package::{decode_runtime_package, MAX_PACKAGE_BYTES};
+use hmi_legacy_import::raster::{decode_bounded_raster_checked, RasterLimits};
 use hmi_legacy_import::MAX_INPUT_BYTES;
+use hmi_project_model::model::v2::CommandKind;
+use hmi_project_model::model::{DataType, DriverKind, ResourceKind};
 use hmi_project_model::{save_project, Project, CURRENT_SCHEMA_VERSION};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -181,6 +185,10 @@ pub struct VerifiedPackageSummary {
 pub enum PackageBuildError {
     #[error("quarantined format-3 project requires explicit simulation opt-in")]
     QuarantinedProjectRefused,
+    #[error("invalid write policy: {0}")]
+    InvalidWritePolicy(&'static str),
+    #[error("invalid or unsafe embedded resource: {0}")]
+    InvalidResource(&'static str),
     #[error("project payload exceeds maximum package input size")]
     SizeLimit,
     #[error("project payload is not valid legacy HmiProject JSON")]
@@ -614,6 +622,224 @@ pub fn verify_signed_package_archive(
     })
 }
 
+const MAX_FORMAT3_ASSETS: usize = 28;
+
+fn is_exact_binary64_i64(v: i64) -> bool {
+    if v == 0 {
+        return true;
+    }
+    let mag = v.unsigned_abs();
+    let msb = 63 - mag.leading_zeros();
+    let lsb = mag.trailing_zeros();
+    msb - lsb < 53
+}
+
+fn validate_canonical_write_policies(project: &Project) -> Result<(), PackageBuildError> {
+    let tag_types: BTreeMap<&str, &DataType> = project
+        .tags
+        .iter()
+        .map(|t| (t.id.as_str(), &t.data_type))
+        .collect();
+    for wp in &project.v2.industrial.tags {
+        match wp.command {
+            CommandKind::Momentary => {
+                if let Some(ms) = wp.pulse_ms {
+                    if !(100..=5_000).contains(&ms) {
+                        return Err(PackageBuildError::InvalidWritePolicy(
+                            "momentary pulseMs must be in 100..=5000",
+                        ));
+                    }
+                }
+                if wp.limits.min.is_some() || wp.limits.max.is_some() || wp.limits.step.is_some() {
+                    return Err(PackageBuildError::InvalidWritePolicy(
+                        "momentary command must not declare setpoint limits",
+                    ));
+                }
+            }
+            CommandKind::Maintained => {
+                if !wp.confirmation_required {
+                    return Err(PackageBuildError::InvalidWritePolicy(
+                        "maintained command requires confirmation",
+                    ));
+                }
+                if wp.pulse_ms.is_some() {
+                    return Err(PackageBuildError::InvalidWritePolicy(
+                        "maintained command must not declare pulseMs",
+                    ));
+                }
+            }
+            CommandKind::Setpoint => {
+                if !wp.confirmation_required {
+                    return Err(PackageBuildError::InvalidWritePolicy(
+                        "setpoint command requires confirmation",
+                    ));
+                }
+                if wp.pulse_ms.is_some() {
+                    return Err(PackageBuildError::InvalidWritePolicy(
+                        "setpoint command must not declare pulseMs",
+                    ));
+                }
+                let (Some(min_n), Some(max_n)) = (&wp.limits.min, &wp.limits.max) else {
+                    return Err(PackageBuildError::InvalidWritePolicy(
+                        "setpoint command requires both min and max limits",
+                    ));
+                };
+                let (Some(min_f), Some(max_f)) = (min_n.as_f64(), max_n.as_f64()) else {
+                    return Err(PackageBuildError::InvalidWritePolicy(
+                        "setpoint limits must be finite numbers",
+                    ));
+                };
+                if !min_f.is_finite() || !max_f.is_finite() || min_f >= max_f {
+                    return Err(PackageBuildError::InvalidWritePolicy(
+                        "setpoint limits must satisfy min < max",
+                    ));
+                }
+                if let Some(step_n) = &wp.limits.step {
+                    let Some(step_f) = step_n.as_f64() else {
+                        return Err(PackageBuildError::InvalidWritePolicy(
+                            "setpoint step must be finite",
+                        ));
+                    };
+                    if !step_f.is_finite() || step_f <= 0.0 {
+                        return Err(PackageBuildError::InvalidWritePolicy(
+                            "setpoint step must be > 0",
+                        ));
+                    }
+                }
+                if matches!(tag_types.get(wp.tag.as_str()), Some(DataType::Int64)) {
+                    for num in [Some(min_n), Some(max_n), wp.limits.step.as_ref()]
+                        .into_iter()
+                        .flatten()
+                    {
+                        if let Some(iv) = num.as_i64() {
+                            if !is_exact_binary64_i64(iv) {
+                                return Err(PackageBuildError::InvalidWritePolicy(
+                                    "INT64 setpoint limit is not exact in IEEE 754 binary64",
+                                ));
+                            }
+                        } else {
+                            return Err(PackageBuildError::InvalidWritePolicy(
+                                "INT64 setpoint limit must be a 64-bit integer",
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn has_valid_canonical_live_mapping(project: &Project) -> bool {
+    let conn_ids: BTreeSet<&str> = project
+        .connections
+        .iter()
+        .filter(|c| {
+            matches!(
+                c.driver,
+                DriverKind::OpcUa | DriverKind::SiemensS7 | DriverKind::Simulator
+            )
+        })
+        .map(|c| c.id.as_str())
+        .collect();
+    project.tags.iter().any(|t| {
+        t.connection
+            .as_ref()
+            .is_some_and(|cid| conn_ids.contains(cid.as_str()))
+    })
+}
+
+fn validate_safe_svg(bytes: &[u8]) -> Result<(), PackageBuildError> {
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| PackageBuildError::InvalidResource("SVG must be valid UTF-8"))?;
+    let lower = text.to_ascii_lowercase();
+    if !lower.contains("<svg") || !lower.contains("</svg>") {
+        return Err(PackageBuildError::InvalidResource("invalid SVG root"));
+    }
+    for forbidden in [
+        "<script",
+        "javascript:",
+        "<foreignobject",
+        "onload=",
+        "onclick=",
+        "onerror=",
+        "http://",
+        "https://",
+    ] {
+        // Allow standard xmlns="http://www.w3.org/2000/svg"
+        if forbidden == "http://" {
+            let cleaned = lower.replace("http://www.w3.org/2000/svg", "");
+            if cleaned.contains("http://") {
+                return Err(PackageBuildError::InvalidResource(
+                    "external HTTP URLs forbidden in SVG",
+                ));
+            }
+        } else if lower.contains(forbidden) {
+            return Err(PackageBuildError::InvalidResource(
+                "active or external content forbidden in SVG",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn prepare_format3_assets(
+    project: &Project,
+    resources: &BTreeMap<String, Vec<u8>>,
+) -> Result<Vec<(String, Vec<u8>)>, PackageBuildError> {
+    if project.resources.len() > MAX_FORMAT3_ASSETS {
+        return Err(PackageBuildError::InvalidResource(
+            "too many embedded resources for format-3 package",
+        ));
+    }
+    let mut out = Vec::with_capacity(project.resources.len());
+    for res in &project.resources {
+        let id = res.id.as_str();
+        if id.is_empty()
+            || !id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+            || id.contains("..")
+        {
+            return Err(PackageBuildError::InvalidResource("unsafe resource id"));
+        }
+        let bytes = resources
+            .get(id)
+            .or_else(|| resources.get(&res.path))
+            .ok_or(PackageBuildError::InvalidResource("missing resource bytes"))?;
+        let expected_sha = res
+            .sha256
+            .as_deref()
+            .ok_or(PackageBuildError::InvalidResource(
+                "missing resource sha256",
+            ))?;
+        if sha256_hex(bytes) != expected_sha {
+            return Err(PackageBuildError::InvalidResource(
+                "resource SHA-256 mismatch",
+            ));
+        }
+        let media = res.media_type.as_deref().unwrap_or("");
+        match (&res.kind, media) {
+            (ResourceKind::Image, "image/png" | "image/jpeg") => {
+                decode_bounded_raster_checked(media, bytes, None, &RasterLimits::DEFAULT).map_err(
+                    |_| PackageBuildError::InvalidResource("B5-07 raster decode failed"),
+                )?;
+            }
+            (ResourceKind::Vector, "image/svg+xml") => {
+                validate_safe_svg(bytes)?;
+            }
+            _ => {
+                return Err(PackageBuildError::InvalidResource(
+                    "unsupported resource kind or MIME type",
+                ));
+            }
+        }
+        out.push((format!("assets/{id}"), bytes.clone()));
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
+}
+
 /// Build a deterministic **format-3** signed `.hmipkg` containing a validated
 /// frozen canonical schema-v2 `project.json` payload (REUSE-04 P2).
 ///
@@ -628,8 +854,9 @@ pub fn build_canonical_signed_package(
     signer: &dyn ManifestSigner,
     compression: Compression,
 ) -> Result<BuiltPackage, PackageBuildError> {
-    build_canonical_signed_package_with_quarantine_opt_in(
+    build_canonical_signed_package_with_resources(
         project,
+        &BTreeMap::new(),
         settings,
         meta,
         signer,
@@ -647,6 +874,28 @@ pub fn build_canonical_signed_package_with_quarantine_opt_in(
     compression: Compression,
     allow_quarantined_simulation: bool,
 ) -> Result<BuiltPackage, PackageBuildError> {
+    build_canonical_signed_package_with_resources(
+        project,
+        &BTreeMap::new(),
+        settings,
+        meta,
+        signer,
+        compression,
+        allow_quarantined_simulation,
+    )
+}
+
+/// Build a signed format-3 package with optional B5-07-verified embedded assets
+/// and support for both `SIMULATED` and `LIVE` modes (REUSE-04 P2 Phase 3).
+pub fn build_canonical_signed_package_with_resources(
+    project: &Project,
+    resources: &BTreeMap<String, Vec<u8>>,
+    settings: RuntimeSettings,
+    meta: SignedPackageMeta,
+    signer: &dyn ManifestSigner,
+    compression: Compression,
+    allow_quarantined_simulation: bool,
+) -> Result<BuiltPackage, PackageBuildError> {
     validate_common_meta(&meta.version, meta.created_at_ms, &meta.created_by)?;
     if meta.sequence <= 0 {
         return Err(PackageBuildError::InvalidMetadata(
@@ -657,17 +906,20 @@ pub fn build_canonical_signed_package_with_quarantine_opt_in(
     if key_id.trim().is_empty() {
         return Err(PackageBuildError::Signing(SigningError::InvalidKeyId));
     }
-    if settings.values == RuntimeValues::Live {
-        return Err(PackageBuildError::LiveMappingRequired);
-    }
-
-    if !quarantine_allows(
-        project,
-        CompileMode::DevelopmentSimulation,
-        allow_quarantined_simulation,
-    ) {
+    let compile_mode = match settings.values {
+        RuntimeValues::Simulated => CompileMode::DevelopmentSimulation,
+        RuntimeValues::Live => CompileMode::ProductionLive,
+    };
+    if !quarantine_allows(project, compile_mode, allow_quarantined_simulation) {
         return Err(PackageBuildError::QuarantinedProjectRefused);
     }
+    if settings.values == RuntimeValues::Live && !has_valid_canonical_live_mapping(project) {
+        return Err(PackageBuildError::LiveMappingRequired);
+    }
+    validate_canonical_write_policies(project)?;
+
+    let verified_assets = prepare_format3_assets(project, resources)?;
+
     let project_str = save_project(project).map_err(|_| PackageBuildError::InvalidProjectJson)?;
     let project_json = project_str.as_bytes();
     if project_json.is_empty() || project_json.len() > MAX_INPUT_BYTES {
@@ -682,6 +934,28 @@ pub fn build_canonical_signed_package_with_quarantine_opt_in(
     let runtime_size =
         u32::try_from(runtime_json.len()).map_err(|_| PackageBuildError::SizeLimit)?;
 
+    let mut files = vec![
+        ManifestFile {
+            path: PROJECT_ENTRY.to_owned(),
+            sha256: project_sha,
+            size_bytes: project_size,
+        },
+        ManifestFile {
+            path: RUNTIME_ENTRY.to_owned(),
+            sha256: runtime_sha,
+            size_bytes: runtime_size,
+        },
+    ];
+    for (asset_path, asset_bytes) in &verified_assets {
+        let size_bytes =
+            u32::try_from(asset_bytes.len()).map_err(|_| PackageBuildError::SizeLimit)?;
+        files.push(ManifestFile {
+            path: asset_path.clone(),
+            sha256: sha256_hex(asset_bytes),
+            size_bytes,
+        });
+    }
+
     let mut manifest = PackageManifest {
         format: 3,
         package_id: String::new(),
@@ -691,18 +965,7 @@ pub fn build_canonical_signed_package_with_quarantine_opt_in(
         created_at_ms: meta.created_at_ms,
         created_by: meta.created_by,
         startup_screen: Some(project.navigation.start_screen.as_str().to_owned()),
-        files: vec![
-            ManifestFile {
-                path: PROJECT_ENTRY.to_owned(),
-                sha256: project_sha,
-                size_bytes: project_size,
-            },
-            ManifestFile {
-                path: RUNTIME_ENTRY.to_owned(),
-                sha256: runtime_sha,
-                size_bytes: runtime_size,
-            },
-        ],
+        files,
         sequence: Some(meta.sequence),
         publisher_key_id: Some(key_id.to_owned()),
     };
@@ -718,15 +981,16 @@ pub fn build_canonical_signed_package_with_quarantine_opt_in(
     }
     let signature_json = format_json_4space(&signature)?;
 
-    let archive_bytes = write_deterministic_zip(
-        &[
-            (MANIFEST_ENTRY, &manifest_json),
-            (PROJECT_ENTRY, project_json),
-            (RUNTIME_ENTRY, &runtime_json),
-            (SIGNATURE_ENTRY, &signature_json),
-        ],
-        compression,
-    )?;
+    let mut zip_entries: Vec<(&str, &[u8])> = Vec::with_capacity(4 + verified_assets.len());
+    zip_entries.push((MANIFEST_ENTRY, &manifest_json));
+    zip_entries.push((PROJECT_ENTRY, project_json));
+    zip_entries.push((RUNTIME_ENTRY, &runtime_json));
+    for (asset_path, asset_bytes) in &verified_assets {
+        zip_entries.push((asset_path.as_str(), asset_bytes.as_slice()));
+    }
+    zip_entries.push((SIGNATURE_ENTRY, &signature_json));
+
+    let archive_bytes = write_deterministic_zip(&zip_entries, compression)?;
 
     Ok(BuiltPackage {
         format: PackageFormat::Format3Canonical,
@@ -765,16 +1029,15 @@ pub fn build_canonical_unsigned_package_with_quarantine_opt_in(
     allow_quarantined_simulation: bool,
 ) -> Result<BuiltPackage, PackageBuildError> {
     validate_common_meta(&meta.version, meta.created_at_ms, &meta.created_by)?;
+    let compile_mode = match settings.values {
+        RuntimeValues::Simulated => CompileMode::DevelopmentSimulation,
+        RuntimeValues::Live => CompileMode::ProductionLive,
+    };
+    if !quarantine_allows(project, compile_mode, allow_quarantined_simulation) {
+        return Err(PackageBuildError::QuarantinedProjectRefused);
+    }
     if settings.values == RuntimeValues::Live {
         return Err(PackageBuildError::LiveMappingRequired);
-    }
-
-    if !quarantine_allows(
-        project,
-        CompileMode::DevelopmentSimulation,
-        allow_quarantined_simulation,
-    ) {
-        return Err(PackageBuildError::QuarantinedProjectRefused);
     }
     let project_str = save_project(project).map_err(|_| PackageBuildError::InvalidProjectJson)?;
     let project_json = project_str.as_bytes();

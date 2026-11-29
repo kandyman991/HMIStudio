@@ -272,10 +272,141 @@ fn format3_quarantine_requires_explicit_simulation_consent_for_both_writers() {
                 result.expect("explicitly authorized simulation");
             } else {
                 assert_eq!(
-                    result.expect_err("LIVE refused"),
-                    PackageBuildError::LiveMappingRequired
+                    result.expect_err("LIVE refused for quarantined project"),
+                    PackageBuildError::QuarantinedProjectRefused
                 );
             }
         }
     }
+}
+
+#[test]
+fn format3_live_with_b5_07_assets_and_write_policy_fail_closed() {
+    use hmi_project_model::id::{ConnectionId, ResourceId, TagId};
+    use hmi_project_model::model::v2::{
+        CommandKind, ConnectionPolicy, DriverKindV2, TagWritePolicy, WriteLimits,
+    };
+    use hmi_project_model::model::{
+        Connection, DataType, DriverKind, Resource, ResourceKind, Tag, TagAccess,
+    };
+    use hmi_runtime_package::build_canonical_signed_package_with_resources;
+    use sha2::{Digest, Sha256};
+
+    // 1x1 valid PNG
+    let png: Vec<u8> = vec![
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90,
+        0x77, 0x53, 0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41, 0x54, 0x08, 0xD7, 0x63, 0xF8,
+        0xCF, 0xC0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D, 0xB0, 0x00, 0x00, 0x00,
+        0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+    let png_sha = format!("{:x}", Sha256::digest(&png));
+
+    let conn_id = ConnectionId::new("conn-sim").expect("valid conn id");
+    let tag_id = TagId::new("tag-start").expect("valid tag id");
+
+    let mut project = synthetic_nested_project();
+    project.connections.push(Connection {
+        id: conn_id.clone(),
+        name: "Sim".into(),
+        driver: DriverKind::Simulator,
+        endpoint: None,
+        parameters: BTreeMap::new(),
+        credential_ref: None,
+        extensions: BTreeMap::new(),
+    });
+    project.tags.push(Tag {
+        id: tag_id.clone(),
+        name: "Start".into(),
+        data_type: DataType::Bool,
+        connection: Some(conn_id.clone()),
+        address: Some("sim.start".into()),
+        access: TagAccess::ReadWrite,
+        unit: None,
+        range: None,
+        initial_value: Some(json!(false)),
+        scan_rate_ms: 250,
+        description: None,
+        extensions: BTreeMap::new(),
+    });
+    project.v2.industrial.connections.push(ConnectionPolicy {
+        connection: conn_id,
+        driver: DriverKindV2::Loopback,
+        commissioning_allowed: false,
+    });
+    project.v2.industrial.tags.push(TagWritePolicy {
+        tag: tag_id,
+        command: CommandKind::Momentary,
+        confirmation_required: false,
+        critical: false,
+        write_confirmed: true,
+        pulse_ms: Some(250),
+        limits: WriteLimits::default(),
+    });
+    project.resources.push(Resource {
+        id: ResourceId::new("res-logo").expect("valid resource id"),
+        kind: ResourceKind::Image,
+        path: "assets/res-logo.png".into(),
+        media_type: Some("image/png".into()),
+        sha256: Some(png_sha),
+        extensions: BTreeMap::new(),
+    });
+
+    let mut assets = BTreeMap::new();
+    assets.insert("res-logo".to_owned(), png);
+
+    let signer = Ed25519TestSigner::from_seed("hmiforge-test-pub-1", TV1_SEED).expect("signer");
+    let meta = SignedPackageMeta {
+        version: "1.0.0".into(),
+        created_at_ms: 1_777_000_000_000,
+        created_by: "test".into(),
+        sequence: 1,
+    };
+    let live_settings = RuntimeSettings {
+        values: RuntimeValues::Live,
+        ..RuntimeSettings::default()
+    };
+
+    // Valid LIVE + B5-07 asset succeeds
+    let built = build_canonical_signed_package_with_resources(
+        &project,
+        &assets,
+        live_settings,
+        meta.clone(),
+        &signer,
+        Compression::Stored,
+        false,
+    )
+    .expect("valid LIVE format-3 package with verified asset");
+    assert!(!built.package_id().is_empty());
+
+    // Tampered asset bytes fail closed on SHA-256 check
+    let mut bad_assets = BTreeMap::new();
+    bad_assets.insert("res-logo".to_owned(), vec![1, 2, 3, 4]);
+    let err = build_canonical_signed_package_with_resources(
+        &project,
+        &bad_assets,
+        live_settings,
+        meta.clone(),
+        &signer,
+        Compression::Stored,
+        false,
+    )
+    .expect_err("tampered asset must fail closed");
+    assert!(matches!(err, PackageBuildError::InvalidResource(_)));
+
+    // F01 out-of-range momentary pulse_ms fails closed
+    let mut bad_policy = project.clone();
+    bad_policy.v2.industrial.tags[0].pulse_ms = Some(99);
+    let err = build_canonical_signed_package_with_resources(
+        &bad_policy,
+        &assets,
+        live_settings,
+        meta,
+        &signer,
+        Compression::Stored,
+        false,
+    )
+    .expect_err("F01 pulse_ms < 100 must fail closed");
+    assert!(matches!(err, PackageBuildError::InvalidWritePolicy(_)));
 }

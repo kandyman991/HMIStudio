@@ -298,3 +298,9 @@ Geometric parity (`x`, `y`, `width`, `height`, and clipped overflow bounds) is c
 - Format-3 `LIVE` connections, tags and write policies, bindings, expressions, actions, themes, assets, localization keys and manual RUST-05 acceptance remain open.
 
 The engineering preview's Box alignment is covered by a browser regression using the signed Box/Absolute fixture above. With Vite running, execute `python3 tests/box-preview-dom.py tests/fixtures/format3_parity_box_absolute.hmipkg` in an environment with Playwright and Chromium. The test supplies the project through the desktop snapshot bridge and measures the rendered DOM at the current zoom. In root-relative logical units, the 80×80 badge starts at (260, 160), the absolute layer at (150, 100), and the overflow child has a visible area of 60×30. The paired runtime tests open the same signed archive using the device admission policy and render the active screen through RuntimeRoot.
+
+### Signing dependency correction (2026-11-29)
+
+The PR #42 baseline at `970dfaf` pinned `ed25519-dalek 2.2.0` and locked `curve25519-dalek 4.1.3`. RUSTSEC-2026-0620 requires 5.1.0 or later on the patched release line. The package now pins stable `ed25519-dalek 3.0.0` with the `zeroize` feature and locks `curve25519-dalek 5.1.0`. Package verification calls `verify_strict` on the original manifest bytes.
+
+Cargo audit 0.23.0 reported one vulnerability on the baseline and zero on the corrected runtime-package lockfile. All 16 locked package tests and all-target Clippy passed. Running the same emitter with `--f01-f02-boundaries --format3-nested --format3-parity` on both revisions produced identical bytes and package IDs for all 13 archives. All archive digests match the entries above, including the signed Box archive used by the runtime tests.

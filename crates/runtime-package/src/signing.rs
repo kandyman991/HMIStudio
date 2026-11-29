@@ -11,7 +11,7 @@
 //! decision and live Kotlin verification against the pinned private runtime.
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -132,6 +132,6 @@ pub fn verify_manifest_signature(
         .map_err(|_| SigningError::InvalidSignatureEncoding)?;
     let sig = Signature::from_bytes(&sig_bytes);
     verifying_key
-        .verify(manifest_bytes, &sig)
+        .verify_strict(manifest_bytes, &sig)
         .map_err(|_| SigningError::VerificationFailed)
 }

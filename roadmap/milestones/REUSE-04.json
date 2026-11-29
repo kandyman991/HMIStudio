@@ -113,6 +113,12 @@
       "type": "handoff",
       "summary": "Corrected Box alignment in the engineering preview and added a Chromium workspace DOM check using the signed 600×400 fixture. The paired runtime change routes admitted format-3 screens through RuntimeRoot and checks operator-screen bounds against the seven DOM rectangles.",
       "record": "docs/RUNTIME_PACKAGES.md"
+    },
+    {
+      "date": "2026-11-29",
+      "type": "handoff",
+      "summary": "Updated the signing dependency for RUSTSEC-2026-0620. The locked package tests and audit pass. All 13 deterministic archives and their package IDs match the reviewed producer. PR #42 and private runtime PR #59 remain open for review.",
+      "record": "docs/RUNTIME_PACKAGES.md"
     }
   ]
 }

@@ -9,13 +9,14 @@ use std::io::{Cursor, Write};
 
 use hmi_legacy_import::package::{decode_runtime_package, MAX_PACKAGE_BYTES};
 use hmi_legacy_import::MAX_INPUT_BYTES;
+use hmi_project_model::{save_project, Project, CURRENT_SCHEMA_VERSION};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
-use crate::compiler::{CompileMode, CompiledProject};
+use crate::compiler::{quarantine_allows, CompileMode, CompiledProject};
 use crate::signing::{verify_manifest_signature, ManifestSigner, PackageSignature, SigningError};
 
 const MANIFEST_ENTRY: &str = "manifest.json";
@@ -31,6 +32,8 @@ pub enum PackageFormat {
     Format1Unsigned,
     /// Format 2: signed package (`manifest.json`, `project.json`, `runtime.json`, `signature.json`).
     Format2Signed,
+    /// Format 3: canonical schema-v2 package (`manifest.json`, canonical `project.json`, `runtime.json`, optional `signature.json`).
+    Format3Canonical,
 }
 
 /// ZIP compression method for package entries.
@@ -176,6 +179,8 @@ pub struct VerifiedPackageSummary {
 /// Fail-closed package build and verification errors.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PackageBuildError {
+    #[error("quarantined format-3 project requires explicit simulation opt-in")]
+    QuarantinedProjectRefused,
     #[error("project payload exceeds maximum package input size")]
     SizeLimit,
     #[error("project payload is not valid legacy HmiProject JSON")]
@@ -606,6 +611,232 @@ pub fn verify_signed_package_archive(
         schema_version: decoded.manifest_schema_version(),
         sequence,
         publisher_key_id,
+    })
+}
+
+/// Build a deterministic **format-3** signed `.hmipkg` containing a validated
+/// frozen canonical schema-v2 `project.json` payload (REUSE-04 P2).
+///
+/// Format 3 reuses format-2's archive limits, manifest integrity hashes,
+/// `packageId` identity formula, and Ed25519 signature over the exact
+/// finalized `manifest.json` bytes, while carrying canonical schema-v2 JSON
+/// (`schemaVersion = 2`, `format = "hmi-studio.project"`) in `project.json`.
+pub fn build_canonical_signed_package(
+    project: &Project,
+    settings: RuntimeSettings,
+    meta: SignedPackageMeta,
+    signer: &dyn ManifestSigner,
+    compression: Compression,
+) -> Result<BuiltPackage, PackageBuildError> {
+    build_canonical_signed_package_with_quarantine_opt_in(
+        project,
+        settings,
+        meta,
+        signer,
+        compression,
+        false,
+    )
+}
+
+/// Build a signed format-3 package with explicit consent for isolated quarantine simulation.
+pub fn build_canonical_signed_package_with_quarantine_opt_in(
+    project: &Project,
+    settings: RuntimeSettings,
+    meta: SignedPackageMeta,
+    signer: &dyn ManifestSigner,
+    compression: Compression,
+    allow_quarantined_simulation: bool,
+) -> Result<BuiltPackage, PackageBuildError> {
+    validate_common_meta(&meta.version, meta.created_at_ms, &meta.created_by)?;
+    if meta.sequence <= 0 {
+        return Err(PackageBuildError::InvalidMetadata(
+            "format-3 signed sequence must be > 0",
+        ));
+    }
+    let key_id = signer.key_id();
+    if key_id.trim().is_empty() {
+        return Err(PackageBuildError::Signing(SigningError::InvalidKeyId));
+    }
+    if settings.values == RuntimeValues::Live {
+        return Err(PackageBuildError::LiveMappingRequired);
+    }
+
+    if !quarantine_allows(
+        project,
+        CompileMode::DevelopmentSimulation,
+        allow_quarantined_simulation,
+    ) {
+        return Err(PackageBuildError::QuarantinedProjectRefused);
+    }
+    let project_str = save_project(project).map_err(|_| PackageBuildError::InvalidProjectJson)?;
+    let project_json = project_str.as_bytes();
+    if project_json.is_empty() || project_json.len() > MAX_INPUT_BYTES {
+        return Err(PackageBuildError::SizeLimit);
+    }
+
+    let runtime_json = format_json_4space(&settings)?;
+    let project_sha = sha256_hex(project_json);
+    let runtime_sha = sha256_hex(&runtime_json);
+    let project_size =
+        u32::try_from(project_json.len()).map_err(|_| PackageBuildError::SizeLimit)?;
+    let runtime_size =
+        u32::try_from(runtime_json.len()).map_err(|_| PackageBuildError::SizeLimit)?;
+
+    let mut manifest = PackageManifest {
+        format: 3,
+        package_id: String::new(),
+        project_name: project.metadata.name.clone(),
+        version: meta.version.trim().to_owned(),
+        schema_version: CURRENT_SCHEMA_VERSION,
+        created_at_ms: meta.created_at_ms,
+        created_by: meta.created_by,
+        startup_screen: Some(project.navigation.start_screen.as_str().to_owned()),
+        files: vec![
+            ManifestFile {
+                path: PROJECT_ENTRY.to_owned(),
+                sha256: project_sha,
+                size_bytes: project_size,
+            },
+            ManifestFile {
+                path: RUNTIME_ENTRY.to_owned(),
+                sha256: runtime_sha,
+                size_bytes: runtime_size,
+            },
+        ],
+        sequence: Some(meta.sequence),
+        publisher_key_id: Some(key_id.to_owned()),
+    };
+
+    let canonical_blank = format_json_4space(&manifest)?;
+    let package_id = sha256_hex(&canonical_blank);
+    manifest.package_id = package_id.clone();
+    let manifest_json = format_json_4space(&manifest)?;
+
+    let signature = signer.sign_manifest(&manifest_json)?;
+    if signature.key_id != key_id {
+        return Err(PackageBuildError::Signing(SigningError::KeyIdMismatch));
+    }
+    let signature_json = format_json_4space(&signature)?;
+
+    let archive_bytes = write_deterministic_zip(
+        &[
+            (MANIFEST_ENTRY, &manifest_json),
+            (PROJECT_ENTRY, project_json),
+            (RUNTIME_ENTRY, &runtime_json),
+            (SIGNATURE_ENTRY, &signature_json),
+        ],
+        compression,
+    )?;
+
+    Ok(BuiltPackage {
+        format: PackageFormat::Format3Canonical,
+        package_id,
+        archive_sha256: sha256_hex(&archive_bytes),
+        manifest_json,
+        runtime_json,
+        signature_json: Some(signature_json),
+        archive_bytes,
+    })
+}
+
+/// Build a deterministic **format-3** unsigned `.hmipkg` for isolated local
+/// development/simulation (`Delivery::FILE` when `allowUntrustedFiles=true`).
+pub fn build_canonical_unsigned_package(
+    project: &Project,
+    settings: RuntimeSettings,
+    meta: UnsignedPackageMeta,
+    compression: Compression,
+) -> Result<BuiltPackage, PackageBuildError> {
+    build_canonical_unsigned_package_with_quarantine_opt_in(
+        project,
+        settings,
+        meta,
+        compression,
+        false,
+    )
+}
+
+/// Build an unsigned format-3 package with explicit consent for isolated quarantine simulation.
+pub fn build_canonical_unsigned_package_with_quarantine_opt_in(
+    project: &Project,
+    settings: RuntimeSettings,
+    meta: UnsignedPackageMeta,
+    compression: Compression,
+    allow_quarantined_simulation: bool,
+) -> Result<BuiltPackage, PackageBuildError> {
+    validate_common_meta(&meta.version, meta.created_at_ms, &meta.created_by)?;
+    if settings.values == RuntimeValues::Live {
+        return Err(PackageBuildError::LiveMappingRequired);
+    }
+
+    if !quarantine_allows(
+        project,
+        CompileMode::DevelopmentSimulation,
+        allow_quarantined_simulation,
+    ) {
+        return Err(PackageBuildError::QuarantinedProjectRefused);
+    }
+    let project_str = save_project(project).map_err(|_| PackageBuildError::InvalidProjectJson)?;
+    let project_json = project_str.as_bytes();
+    if project_json.is_empty() || project_json.len() > MAX_INPUT_BYTES {
+        return Err(PackageBuildError::SizeLimit);
+    }
+
+    let runtime_json = format_json_4space(&settings)?;
+    let project_sha = sha256_hex(project_json);
+    let runtime_sha = sha256_hex(&runtime_json);
+    let project_size =
+        u32::try_from(project_json.len()).map_err(|_| PackageBuildError::SizeLimit)?;
+    let runtime_size =
+        u32::try_from(runtime_json.len()).map_err(|_| PackageBuildError::SizeLimit)?;
+
+    let mut manifest = PackageManifest {
+        format: 3,
+        package_id: String::new(),
+        project_name: project.metadata.name.clone(),
+        version: meta.version.trim().to_owned(),
+        schema_version: CURRENT_SCHEMA_VERSION,
+        created_at_ms: meta.created_at_ms,
+        created_by: meta.created_by,
+        startup_screen: Some(project.navigation.start_screen.as_str().to_owned()),
+        files: vec![
+            ManifestFile {
+                path: PROJECT_ENTRY.to_owned(),
+                sha256: project_sha,
+                size_bytes: project_size,
+            },
+            ManifestFile {
+                path: RUNTIME_ENTRY.to_owned(),
+                sha256: runtime_sha,
+                size_bytes: runtime_size,
+            },
+        ],
+        sequence: None,
+        publisher_key_id: None,
+    };
+
+    let canonical_blank = format_json_4space(&manifest)?;
+    let package_id = sha256_hex(&canonical_blank);
+    manifest.package_id = package_id.clone();
+    let manifest_json = format_json_4space(&manifest)?;
+
+    let archive_bytes = write_deterministic_zip(
+        &[
+            (MANIFEST_ENTRY, &manifest_json),
+            (PROJECT_ENTRY, project_json),
+            (RUNTIME_ENTRY, &runtime_json),
+        ],
+        compression,
+    )?;
+
+    Ok(BuiltPackage {
+        format: PackageFormat::Format3Canonical,
+        package_id,
+        archive_sha256: sha256_hex(&archive_bytes),
+        manifest_json,
+        runtime_json,
+        signature_json: None,
+        archive_bytes,
     })
 }
 

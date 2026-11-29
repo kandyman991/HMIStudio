@@ -92,6 +92,12 @@
       "type": "handoff",
       "summary": "P2 review corrections apply the shared quarantine rule to both format-3 writers, retaining explicit isolated simulation consent. Private decoder corrections reject unsupported component kinds and malformed layout or property objects. Added writer and package-admission regressions; verify both PR heads before integration.",
       "record": "docs/RUNTIME_PACKAGES.md"
+    },
+    {
+      "date": "2026-11-29",
+      "type": "handoff",
+      "summary": "Completed final interoperability validation on corrected heads HMIStudio PR #41 (b3f8141) and private HMIForge PR #58 (cc3a53a, 3/3 CI pass): regenerated format3_nested_v2_signed_seq1.hmipkg (SHA-256 8f2e50cac912a49014cc5a322d89564c1f3e311c49cdc09a39db044dc093aebf) matches byte-for-byte; Rust 16/16 PASS, JVM core 245/245 & runtime 49/49 PASS (Format3PackageDecoderTest 5/5, SignedPackageTrustTest 15/15), Android API 26 5/5 PASS (Format3AndroidDecoderTest 3/3, SignedPackagesOnAndroidTest 2/2). Ready for exact-head CI and merge of first P2 decoder slice; REUSE-04 remains in_progress pending Compose layout parity and manual RUST-05 acceptance.",
+      "record": "docs/RUNTIME_PACKAGES.md"
     }
   ]
 }

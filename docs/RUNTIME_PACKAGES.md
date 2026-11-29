@@ -257,3 +257,10 @@ Synthetic frozen schema-v2 project `prj-p2-nested` (`"Nested Layout P2"`, screen
 - Format-3 `LIVE` mode (external connections, tag mappings, write policies), bindings, expressions, actions, themes, embedded assets, localization keys, and manual RUST-05 acceptance.
 
 The format-3 writers reject quarantined input by default. A host may explicitly opt in for an isolated simulation export using the signed or unsigned writer with quarantine opt-in. LIVE format-3 export remains unsupported. The decoder refuses an unsupported component kind or a present non-object node layout or properties field with a node-specific diagnostic.
+
+### Final Interoperability Verification on Corrected Heads (`b3f8141` / `cc3a53a`, 2026-11-29)
+- **Tested revisions:** HMIStudio PR #41 `b3f81418ebc2720b414d0c1f1a1dd57bbb5d3d92` vs. private HMI Forge PR #58 `cc3a53af8d1531cdcb363422ee46796be0f45189` (3/3 hosted + Android emulator CI checks passed).
+- **Regenerated fixture SHA-256 (byte-identical across Rust, JVM, and Android API 26):** `format3_nested_v2_signed_seq1.hmipkg` = `8f2e50cac912a49014cc5a322d89564c1f3e311c49cdc09a39db044dc093aebf` (`packageId = d31b525786144389934829b4659c3412191b6ef45602921f48ab90de8aad28e0`); `format3_nested_v2_unsigned.hmipkg` = `9cfdc33c143612a3967914ef20c5df2e79a43824d4e2f23561c3c302325215a9`.
+- **Rust (`crates/runtime-package`):** **16 passed, 0 failed, 0 skipped** (5 unit + 8 `compiler` + 3 `format3`, including `format3_quarantine_requires_explicit_simulation_consent_for_both_writers`).
+- **Kotlin JVM:** `:core:jvmTest` **245 passed, 0 failed, 0 skipped** (`RuntimePackagesTest` 5/5, `SignedPackagesTest` 5/5); `:runtime:jvmTest` **49 passed, 0 failed, 0 skipped** (`Format3PackageDecoderTest` 5/5 incl. `refusesUnsupportedKindAndMalformedNodeFields`, `SignedPackageTrustTest` 15/15).
+- **Android API 26 (`hmistudio-api-26`, `ro.build.version.sdk = 26`):** **5 passed, 0 failed, 0 skipped** (`Format3AndroidDecoderTest` 3/3 incl. `refusesUnsupportedKindAndMalformedNodeFields`, `SignedPackagesOnAndroidTest` 2/2).

@@ -39,7 +39,14 @@ export function nodeStyle(n:PreviewNode,parent?:Element):CSSProperties{
     st.left=typeof pos?.x==="number"&&Number.isFinite(pos.x)?pos.x:0;
     st.top=typeof pos?.y==="number"&&Number.isFinite(pos.y)?pos.y:0;
   }
-  if(e.type==="box"){st.display="grid";}
+  if(e.type==="box"){
+    const alignment=typeof e.contentAlignment==="string"?e.contentAlignment:"topStart";
+    st.display="grid";
+    st.gridTemplateColumns="minmax(0, 1fr)";
+    st.gridTemplateRows="minmax(0, 1fr)";
+    st.alignItems=alignment.startsWith("bottom")?"end":alignment.startsWith("center")?"center":"start";
+    st.justifyItems=alignment==="center"||alignment.endsWith("Center")?"center":alignment.endsWith("End")?"end":"start";
+  }
   if(parent?.type==="box"){st.gridArea="1 / 1";}
   if(isFlow(e)){
     st.display="flex";st.flexDirection=e.type==="row"?"row":"column";

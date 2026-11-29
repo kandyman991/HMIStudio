@@ -296,3 +296,5 @@ Geometric parity (`x`, `y`, `width`, `height`, and clipped overflow bounds) is c
 ### Remaining Limitations (Subsequent Slices)
 - `grid`, `scroll`, `instance`, and wrapped `row`/`column` (`wrap = true`) fail closed with actionable diagnostics.
 - Wiring `CanonicalScreenView` into live `RuntimeApp` navigation/state, format-3 `LIVE` connections/tags/write policies, bindings/expressions/actions/themes/assets/localization keys, and manual RUST-05 acceptance remain subsequent work.
+
+The engineering preview's Box alignment is covered by a browser regression using the signed Box/Absolute fixture above. With Vite running, execute `python3 tests/box-preview-dom.py tests/fixtures/format3_parity_box_absolute.hmipkg` in an environment with Playwright and Chromium. The test supplies the project through the desktop snapshot bridge and measures the rendered DOM at the current zoom. In root-relative logical units, the 80×80 badge starts at (260, 160), the absolute layer at (150, 100), and the overflow child has a visible area of 60×30. The paired runtime tests open the same signed archive using the device admission policy and render the active screen through RuntimeRoot.

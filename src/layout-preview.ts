@@ -72,6 +72,7 @@ export function nodeStyle(n:PreviewNode,parent?:Element):CSSProperties{
     st.display="flex";st.flexDirection=dir==="horizontal"?"row":"column";
     st.overflowX=dir==="horizontal"||dir==="both"?"auto":"hidden";
     st.overflowY=dir==="vertical"||dir==="both"?"auto":"hidden";
+    st.scrollbarWidth="none";
   }
   if(isFlow(e)){
     st.display="flex";st.flexDirection=e.type==="row"?"row":"column";

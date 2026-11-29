@@ -314,10 +314,7 @@ fn directory_bounds(bytes: &[u8], allow_canonical: bool) -> Result<(usize, usize
     Ok((central, count))
 }
 
-fn unpack(
-    bytes: &[u8],
-    allow_canonical: bool,
-) -> Result<BTreeMap<String, Vec<u8>>, PackageError> {
+fn unpack(bytes: &[u8], allow_canonical: bool) -> Result<BTreeMap<String, Vec<u8>>, PackageError> {
     let (central, count) = directory_bounds(bytes, allow_canonical)?;
     let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| PackageError::InvalidArchive)?;
     if zip.len() != count

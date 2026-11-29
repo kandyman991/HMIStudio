@@ -255,3 +255,5 @@ Synthetic frozen schema-v2 project `prj-p2-nested` (`"Nested Layout P2"`, screen
 - Compose `hmi-ui` semantic layout rendering parity and visual/bounds comparison against Tauri preview.
 - Canonical layout elements beyond `column`/`row`/`box`/`absolute`/`component` (`grid`, `scroll`, `instance`).
 - Format-3 `LIVE` mode (external connections, tag mappings, write policies), bindings, expressions, actions, themes, embedded assets, localization keys, and manual RUST-05 acceptance.
+
+The format-3 writers reject quarantined input by default. A host may explicitly opt in for an isolated simulation export using the signed or unsigned writer with quarantine opt-in. LIVE format-3 export remains unsupported. The decoder refuses an unsupported component kind or a present non-object node layout or properties field with a node-specific diagnostic.

@@ -211,3 +211,71 @@ fn format3_unsigned_works_for_simulation_and_live_is_refused_in_first_slice() {
     .expect_err("live mode refused in first slice");
     assert_eq!(err, PackageBuildError::LiveMappingRequired);
 }
+
+#[test]
+fn format3_quarantine_requires_explicit_simulation_consent_for_both_writers() {
+    use hmi_runtime_package::package::{
+        build_canonical_signed_package_with_quarantine_opt_in,
+        build_canonical_unsigned_package_with_quarantine_opt_in,
+    };
+
+    let mut project = synthetic_nested_project();
+    project.id = ProjectId::new("legacy-project-nested").expect("valid import id");
+    let signer = Ed25519TestSigner::from_seed("test", TV1_SEED).expect("test signer");
+    let signed = SignedPackageMeta {
+        version: "3".into(),
+        created_at_ms: 1,
+        created_by: "test".into(),
+        sequence: 1,
+    };
+    let unsigned = UnsignedPackageMeta {
+        version: signed.version.clone(),
+        created_at_ms: signed.created_at_ms,
+        created_by: signed.created_by.clone(),
+    };
+    let compression = Compression::Deflated;
+    let simulation = RuntimeSettings::default();
+    assert_eq!(
+        build_canonical_signed_package(&project, simulation, signed.clone(), &signer, compression)
+            .expect_err("quarantined signing requires consent"),
+        PackageBuildError::QuarantinedProjectRefused
+    );
+    assert_eq!(
+        build_canonical_unsigned_package(&project, simulation, unsigned.clone(), compression)
+            .expect_err("quarantined export requires consent"),
+        PackageBuildError::QuarantinedProjectRefused
+    );
+    for settings in [
+        simulation,
+        RuntimeSettings {
+            values: RuntimeValues::Live,
+            ..simulation
+        },
+    ] {
+        let signed_result = build_canonical_signed_package_with_quarantine_opt_in(
+            &project,
+            settings,
+            signed.clone(),
+            &signer,
+            compression,
+            true,
+        );
+        let unsigned_result = build_canonical_unsigned_package_with_quarantine_opt_in(
+            &project,
+            settings,
+            unsigned.clone(),
+            compression,
+            true,
+        );
+        for result in [signed_result, unsigned_result] {
+            if settings.values == RuntimeValues::Simulated {
+                result.expect("explicitly authorized simulation");
+            } else {
+                assert_eq!(
+                    result.expect_err("LIVE refused"),
+                    PackageBuildError::LiveMappingRequired
+                );
+            }
+        }
+    }
+}

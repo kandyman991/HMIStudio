@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
-use crate::compiler::{CompileMode, CompiledProject};
+use crate::compiler::{quarantine_allows, CompileMode, CompiledProject};
 use crate::signing::{verify_manifest_signature, ManifestSigner, PackageSignature, SigningError};
 
 const MANIFEST_ENTRY: &str = "manifest.json";
@@ -179,6 +179,8 @@ pub struct VerifiedPackageSummary {
 /// Fail-closed package build and verification errors.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PackageBuildError {
+    #[error("quarantined format-3 project requires explicit simulation opt-in")]
+    QuarantinedProjectRefused,
     #[error("project payload exceeds maximum package input size")]
     SizeLimit,
     #[error("project payload is not valid legacy HmiProject JSON")]
@@ -626,6 +628,25 @@ pub fn build_canonical_signed_package(
     signer: &dyn ManifestSigner,
     compression: Compression,
 ) -> Result<BuiltPackage, PackageBuildError> {
+    build_canonical_signed_package_with_quarantine_opt_in(
+        project,
+        settings,
+        meta,
+        signer,
+        compression,
+        false,
+    )
+}
+
+/// Build a signed format-3 package with explicit consent for isolated quarantine simulation.
+pub fn build_canonical_signed_package_with_quarantine_opt_in(
+    project: &Project,
+    settings: RuntimeSettings,
+    meta: SignedPackageMeta,
+    signer: &dyn ManifestSigner,
+    compression: Compression,
+    allow_quarantined_simulation: bool,
+) -> Result<BuiltPackage, PackageBuildError> {
     validate_common_meta(&meta.version, meta.created_at_ms, &meta.created_by)?;
     if meta.sequence <= 0 {
         return Err(PackageBuildError::InvalidMetadata(
@@ -640,6 +661,13 @@ pub fn build_canonical_signed_package(
         return Err(PackageBuildError::LiveMappingRequired);
     }
 
+    if !quarantine_allows(
+        project,
+        CompileMode::DevelopmentSimulation,
+        allow_quarantined_simulation,
+    ) {
+        return Err(PackageBuildError::QuarantinedProjectRefused);
+    }
     let project_str = save_project(project).map_err(|_| PackageBuildError::InvalidProjectJson)?;
     let project_json = project_str.as_bytes();
     if project_json.is_empty() || project_json.len() > MAX_INPUT_BYTES {
@@ -719,11 +747,35 @@ pub fn build_canonical_unsigned_package(
     meta: UnsignedPackageMeta,
     compression: Compression,
 ) -> Result<BuiltPackage, PackageBuildError> {
+    build_canonical_unsigned_package_with_quarantine_opt_in(
+        project,
+        settings,
+        meta,
+        compression,
+        false,
+    )
+}
+
+/// Build an unsigned format-3 package with explicit consent for isolated quarantine simulation.
+pub fn build_canonical_unsigned_package_with_quarantine_opt_in(
+    project: &Project,
+    settings: RuntimeSettings,
+    meta: UnsignedPackageMeta,
+    compression: Compression,
+    allow_quarantined_simulation: bool,
+) -> Result<BuiltPackage, PackageBuildError> {
     validate_common_meta(&meta.version, meta.created_at_ms, &meta.created_by)?;
     if settings.values == RuntimeValues::Live {
         return Err(PackageBuildError::LiveMappingRequired);
     }
 
+    if !quarantine_allows(
+        project,
+        CompileMode::DevelopmentSimulation,
+        allow_quarantined_simulation,
+    ) {
+        return Err(PackageBuildError::QuarantinedProjectRefused);
+    }
     let project_str = save_project(project).map_err(|_| PackageBuildError::InvalidProjectJson)?;
     let project_json = project_str.as_bytes();
     if project_json.is_empty() || project_json.len() > MAX_INPUT_BYTES {

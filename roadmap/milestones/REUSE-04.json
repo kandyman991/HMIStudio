@@ -86,6 +86,12 @@
       "type": "handoff",
       "summary": "Verified REUSE-04 P1 merged to main at 0b05bd99 (PR #40), moved RUST-05 reservation to feat/reuse-04-p2-format3-decoder, and delivered the first REUSE-04 P2 format-3 canonical schema-v2 package writer (crates/runtime-package, 15/15 Rust tests) and private Kotlin format-3 decoder (private draft PR #58, 97b5888 from main b812bf8). Verified identical format3_nested_v2_signed_seq1.hmipkg bytes (SHA-256 8f2e50cac912a49014cc5a322d89564c1f3e311c49cdc09a39db044dc093aebf) on JVM (245/245 core, 48/48 runtime incl. Format3PackageDecoderTest 4/4 & SignedPackageTrustTest 15/15) and Android API 26 (hmistudio-api-26, SDK 26: Format3AndroidDecoderTest 2/2 & SignedPackagesOnAndroidTest 2/2). Stopped at reviewable draft PRs; Compose rendering parity and manual RUST-05 acceptance remain subsequent work.",
       "record": "docs/RUNTIME_PACKAGES.md"
+    },
+    {
+      "date": "2026-11-29",
+      "type": "handoff",
+      "summary": "P2 review corrections apply the shared quarantine rule to both format-3 writers, retaining explicit isolated simulation consent. Private decoder corrections reject unsupported component kinds and malformed layout or property objects. Added writer and package-admission regressions; verify both PR heads before integration.",
+      "record": "docs/RUNTIME_PACKAGES.md"
     }
   ]
 }

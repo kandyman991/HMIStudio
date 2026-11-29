@@ -197,6 +197,15 @@ fn has_quarantine_provenance(project: &Project) -> bool {
             .any(|k| RESERVED_QUARANTINE_EXTENSIONS.contains(&k.as_str()))
 }
 
+pub(crate) fn quarantine_allows(
+    project: &Project,
+    mode: CompileMode,
+    simulation_opt_in: bool,
+) -> bool {
+    !has_quarantine_provenance(project)
+        || (mode == CompileMode::DevelopmentSimulation && simulation_opt_in)
+}
+
 fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -1215,14 +1224,8 @@ pub fn compile_project(
     }
 
     // 2. Enforce quarantine / production admission boundary.
-    if has_quarantine_provenance(project) {
-        match options.mode {
-            CompileMode::ProductionLive => return Err(CompileError::QuarantinedProjectRefused),
-            CompileMode::DevelopmentSimulation if !options.allow_quarantined_simulation => {
-                return Err(CompileError::QuarantinedProjectRefused);
-            }
-            CompileMode::DevelopmentSimulation => {}
-        }
+    if !quarantine_allows(project, options.mode, options.allow_quarantined_simulation) {
+        return Err(CompileError::QuarantinedProjectRefused);
     }
 
     // 3. Explicit top-level fail-closed refusals for unsupported canonical v2 features.

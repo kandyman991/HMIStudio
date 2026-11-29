@@ -8,7 +8,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Write};
 
-use hmi_legacy_import::package::{decode_runtime_package, MAX_PACKAGE_BYTES};
+use hmi_legacy_import::package::{
+    decode_runtime_package, decode_runtime_package_for_verification, MAX_PACKAGE_BYTES,
+};
 use hmi_legacy_import::raster::{decode_bounded_raster_checked, RasterLimits};
 use hmi_legacy_import::MAX_INPUT_BYTES;
 use hmi_project_model::model::v2::CommandKind;
@@ -580,17 +582,17 @@ fn build_signed_bytes(
     })
 }
 
-/// Strictly decode a format-2 archive AND cryptographically verify its Ed25519
+/// Strictly decode a signed format-2/3 archive AND cryptographically verify its Ed25519
 /// `signature.json` over the exact `manifest.json` bytes inside the ZIP.
 pub fn verify_signed_package_archive(
     archive_bytes: &[u8],
     public_key_bytes: &[u8; 32],
     expected_key_id: &str,
 ) -> Result<VerifiedPackageSummary, PackageBuildError> {
-    let decoded = decode_runtime_package(archive_bytes)
+    let decoded = decode_runtime_package_for_verification(archive_bytes)
         .map_err(|e| PackageBuildError::SelfVerificationFailed(format!("{e:?}")))?;
     let (manifest_bytes, signature_bytes) = decoded.signed_entries().ok_or_else(|| {
-        PackageBuildError::SelfVerificationFailed("archive is not format 2".into())
+        PackageBuildError::SelfVerificationFailed("archive is not signed".into())
     })?;
     let manifest: PackageManifest = serde_json::from_slice(manifest_bytes)
         .map_err(|_| PackageBuildError::SelfVerificationFailed("invalid manifest".into()))?;
@@ -991,6 +993,15 @@ pub fn build_canonical_signed_package_with_resources(
     zip_entries.push((SIGNATURE_ENTRY, &signature_json));
 
     let archive_bytes = write_deterministic_zip(&zip_entries, compression)?;
+    let decoded = decode_runtime_package_for_verification(&archive_bytes)
+        .map_err(|e| PackageBuildError::SelfVerificationFailed(format!("{e:?}")))?;
+    if decoded.package_id() != package_id
+        || decoded.signed_entries() != Some((manifest_json.as_slice(), signature_json.as_slice()))
+    {
+        return Err(PackageBuildError::SelfVerificationFailed(
+            "format-3 transport identity or signed entries differ".into(),
+        ));
+    }
 
     Ok(BuiltPackage {
         format: PackageFormat::Format3Canonical,

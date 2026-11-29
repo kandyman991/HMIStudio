@@ -117,6 +117,14 @@ fn format3_signed_package_is_deterministic_valid_schema_v2_and_verifies_ed25519(
     assert_eq!(built_a.archive_bytes(), built_b.archive_bytes());
     assert_eq!(built_a.package_id(), built_b.package_id());
     assert_eq!(built_a.archive_sha256(), built_b.archive_sha256());
+    let verified = hmi_runtime_package::package::verify_signed_package_archive(
+        built_a.archive_bytes(),
+        &signer.public_key_bytes(),
+        &key_id,
+    )
+    .expect("format-3 archive verifier");
+    assert_eq!(verified.package_id, built_a.package_id());
+    assert!(hmi_legacy_import::package::decode_runtime_package(built_a.archive_bytes()).is_err());
 
     let mut zip = ZipArchive::new(Cursor::new(built_a.archive_bytes())).expect("open zip");
     let names: Vec<String> = (0..zip.len())
@@ -379,6 +387,14 @@ fn format3_live_with_b5_07_assets_and_write_policy_fail_closed() {
     )
     .expect("valid LIVE format-3 package with verified asset");
     assert!(!built.package_id().is_empty());
+    let verified = hmi_runtime_package::package::verify_signed_package_archive(
+        built.archive_bytes(),
+        &signer.public_key_bytes(),
+        "hmiforge-test-pub-1",
+    )
+    .expect("format-3 archive with asset verifies");
+    assert_eq!(verified.package_id, built.package_id());
+    assert!(hmi_legacy_import::package::decode_runtime_package(built.archive_bytes()).is_err());
 
     // Tampered asset bytes fail closed on SHA-256 check
     let mut bad_assets = BTreeMap::new();

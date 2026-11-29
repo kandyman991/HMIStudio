@@ -66,6 +66,15 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+      - name: Measure signed Box fixture in the engineering preview
+        run: |
+          python3 -m venv "$RUNNER_TEMP/preview-dom"
+          "$RUNNER_TEMP/preview-dom/bin/pip" install playwright==1.56.0
+          npm run dev > "$RUNNER_TEMP/preview-vite.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --fail --silent --retry 15 --retry-delay 1 --retry-connrefused http://127.0.0.1:1420/ > /dev/null
+          "$RUNNER_TEMP/preview-dom/bin/python" tests/box-preview-dom.py tests/fixtures/format3_parity_box_absolute.hmipkg --chromium "$(command -v google-chrome)"
       - run: git diff --exit-code -- package-lock.json
   crates:
     needs: changes

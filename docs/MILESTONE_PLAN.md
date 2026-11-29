@@ -797,7 +797,7 @@ Records · [docs/reuse/REUSE\_MILESTONE\_PLAN.md](reuse/REUSE_MILESTONE_PLAN.md)
 <a id="reuse-04"></a>
 ### REUSE-04 — Runtime compatibility
 
-**In progress** · P1 merged to main at 0b05bd99 (PR #40). REUSE-04 remains in\_progress for P2: first working format-3 canonical schema-v2 package writer (crates/runtime-package, 15/15 Rust tests) and private Kotlin format-3 decoder (draft PR #58) proven on JVM (245/245 core, 48/48 runtime) and Android API 26 (4/4 incl. format-2 regressions); Compose rendering parity and manual RUST-05 acceptance remain subsequent work.
+**In progress** · P1 (PR #40) and P2 Phase 1 format-3 decoder (PR #41 / HMIForge #58) merged to main. REUSE-04 remains in\_progress for P2 Phase 2: Compose semantic layout rendering parity (Column/Row/Box/Absolute, nested hierarchy, sizing/alignment/padding/spacing, clipping, visibility, resizing) implemented and differentially verified on JVM (8/8 hmi-ui, 245/245 core, 49/49 runtime) and Android API 26 (8/8, max delta \<= 0.667 dp).
 
 **Acceptance criteria**
 
@@ -812,7 +812,7 @@ Records · [docs/reuse/REUSE\_MILESTONE\_PLAN.md](reuse/REUSE_MILESTONE_PLAN.md)
 
 **Parent** · RUST-05
 
-**Assignment** · Antigravity, feat/reuse-04-p2-format3-decoder (recorded 2026-11-29T10:44:26Z)
+**Assignment** · Antigravity, feat/reuse-04-p2-compose-layout-parity (recorded 2026-11-29T14:20:58Z)
 
 Records · [docs/reuse/REUSE\_MILESTONE\_PLAN.md](reuse/REUSE_MILESTONE_PLAN.md) · [docs/RUNTIME\_PACKAGES.md](RUNTIME_PACKAGES.md)
 
@@ -829,6 +829,9 @@ Records · [docs/reuse/REUSE\_MILESTONE\_PLAN.md](reuse/REUSE_MILESTONE_PLAN.md)
 - 2026-11-29 · handoff · Verified REUSE-04 P1 merged to main at 0b05bd99 (PR #40), moved RUST-05 reservation to feat/reuse-04-p2-format3-decoder, and delivered the first REUSE-04 P2 format-3 canonical schema-v2 package writer (crates/runtime-package, 15/15 Rust tests) and private Kotlin format-3 decoder (private draft PR #58, 97b5888 from main b812bf8). Verified identical format3\_nested\_v2\_signed\_seq1.hmipkg bytes (SHA-256 8f2e50cac912a49014cc5a322d89564c1f3e311c49cdc09a39db044dc093aebf) on JVM (245/245 core, 48/48 runtime incl. Format3PackageDecoderTest 4/4 & SignedPackageTrustTest 15/15) and Android API 26 (hmistudio-api-26, SDK 26: Format3AndroidDecoderTest 2/2 & SignedPackagesOnAndroidTest 2/2). Stopped at reviewable draft PRs; Compose rendering parity and manual RUST-05 acceptance remain subsequent work. · [docs/RUNTIME\_PACKAGES.md](RUNTIME_PACKAGES.md)
 - 2026-11-29 · handoff · P2 review corrections apply the shared quarantine rule to both format-3 writers, retaining explicit isolated simulation consent. Private decoder corrections reject unsupported component kinds and malformed layout or property objects. Added writer and package-admission regressions; verify both PR heads before integration. · [docs/RUNTIME\_PACKAGES.md](RUNTIME_PACKAGES.md)
 - 2026-11-29 · handoff · Completed final interoperability validation on corrected heads HMIStudio PR #41 (b3f8141) and private HMIForge PR #58 (cc3a53a, 3/3 CI pass): regenerated format3\_nested\_v2\_signed\_seq1.hmipkg (SHA-256 8f2e50cac912a49014cc5a322d89564c1f3e311c49cdc09a39db044dc093aebf) matches byte-for-byte; Rust 16/16 PASS, JVM core 245/245 & runtime 49/49 PASS (Format3PackageDecoderTest 5/5, SignedPackageTrustTest 15/15), Android API 26 5/5 PASS (Format3AndroidDecoderTest 3/3, SignedPackagesOnAndroidTest 2/2). Ready for exact-head CI and merge of first P2 decoder slice; REUSE-04 remains in\_progress pending Compose layout parity and manual RUST-05 acceptance. · [docs/RUNTIME\_PACKAGES.md](RUNTIME_PACKAGES.md)
+- 2026-11-29 · handoff · Merged Phase 1 format-3 decoder PRs (HMIForge #58 at 0ed63462, HMIStudio #41 at 2ea51c8a), moved RUST-05 reservation to feat/reuse-04-p2-compose-layout-parity, and delivered Phase 2 Compose semantic layout rendering parity (Column/Row/Box/Absolute, nested hierarchy, sizing/alignment/padding/spacing, clipping, visibility, resizing). Differentially verified real Compose bounds against engineering preview reference boxes (\<= 1.0 dp tolerance) across 3 deterministic format-3 fixtures on JVM (8/8 hmi-ui, 245/245 core, 49/49 runtime) and Android API 26 (8/8 on hmistudio-api-26, max delta 0.0 dp on 800x480/600x400/1280x720 and 0.667 dp on 480x320). Private draft PR #59 (703571c9) open; REUSE-04 remains in\_progress. · [docs/RUNTIME\_PACKAGES.md](RUNTIME_PACKAGES.md)
+- 2026-11-29 · handoff · Corrected Box alignment in the engineering preview and added a Chromium workspace DOM check using the signed 600×400 fixture. The paired runtime change routes admitted format-3 screens through RuntimeRoot and checks operator-screen bounds against the seven DOM rectangles. · [docs/RUNTIME\_PACKAGES.md](RUNTIME_PACKAGES.md)
+- 2026-11-29 · handoff · Updated the signing dependency for RUSTSEC-2026-0620. The locked package tests and audit pass. All 13 deterministic archives and their package IDs match the reviewed producer. PR #42 and private runtime PR #59 remain open for review. · [docs/RUNTIME\_PACKAGES.md](RUNTIME_PACKAGES.md)
 
 <a id="reuse-05"></a>
 ### REUSE-05 — Deployment Modes A and B

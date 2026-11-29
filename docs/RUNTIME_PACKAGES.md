@@ -264,3 +264,43 @@ The format-3 writers reject quarantined input by default. A host may explicitly 
 - **Rust (`crates/runtime-package`):** **16 passed, 0 failed, 0 skipped** (5 unit + 8 `compiler` + 3 `format3`, including `format3_quarantine_requires_explicit_simulation_consent_for_both_writers`).
 - **Kotlin JVM:** `:core:jvmTest` **245 passed, 0 failed, 0 skipped** (`RuntimePackagesTest` 5/5, `SignedPackagesTest` 5/5); `:runtime:jvmTest` **49 passed, 0 failed, 0 skipped** (`Format3PackageDecoderTest` 5/5 incl. `refusesUnsupportedKindAndMalformedNodeFields`, `SignedPackageTrustTest` 15/15).
 - **Android API 26 (`hmistudio-api-26`, `ro.build.version.sdk = 26`):** **5 passed, 0 failed, 0 skipped** (`Format3AndroidDecoderTest` 3/3 incl. `refusesUnsupportedKindAndMalformedNodeFields`, `SignedPackagesOnAndroidTest` 2/2).
+
+## 11. REUSE-04 P2 Phase 2 — Compose Semantic Layout Rendering Parity (2026-11-29)
+
+Phase 1 format-3 decoder PRs merged to `main`: `HMIForge #58` at `0ed63462a6951962b05b6ddd9435bd073687f233` and `HMIStudio #41` at `2ea51c8a30d3ffb9df7277ba41e3b8b7a8656fb5`. This slice delivers semantic layout rendering equivalence between the engineering preview (`src/layout-preview.ts`) and the private Kotlin/Compose runtime (`CanonicalScreenView` in `hmi-ui`, Compose-only without Canvas) using frozen canonical schema v2 as the single authoritative contract.
+
+### Parity Fixtures (`emit_interop_fixtures --format3-parity`)
+| Fixture | Coverage | Archive SHA-256 |
+| --- | --- | --- |
+| `format3_parity_nested_flow.hmipkg` | Nested `Column`/`Row`, `padding`, `spacing`, `spaceBetween`, `weight`, `fill(0.5)`, `crossAlign`, `visibility: hidden` & `collapsed`, `text`/`button`/`indicator`/`rectangle` | `6f2cefd709295af463a8959b67fec9a37304e2660a0dbe36611fb20885af5cb9` |
+| `format3_parity_box_absolute.hmipkg` | `Box` (`contentAlignment: center`, `padding`, `clip: true`), nested `Absolute` `(x, y)` positioning, `zIndex`, clipped overflow child, `ellipse`/`numericDisplay`/`rectangle` | `044023d8a87638c4b7e82afc5444f137697b6e1350b6671e90fea84ee334e27e` |
+| `format3_parity_responsive.hmipkg` | `fill` root `Column` + weighted `Row` (`weight` 2:1, `minWidth: 80`, `maxWidth: 260`, `fill(0.5)` `crossAlign: center`, `gauge`) across `800×480`, `1280×720`, `480×320` | `719792c1018491a32e4feceed0da5bd94486837627c207e42c7064f12d8fdb34` |
+
+### Differential Layout Comparison Results (`tolerance <= 1.0 dp`)
+Geometric parity (`x`, `y`, `width`, `height`, and clipped overflow bounds) is compared directly between `computePreviewBounds` (`src/layout-preview.ts`) and real Compose `getBoundsInRoot()` on JVM (`Density(1f)`) and Android API 26 (`hmistudio-api-26`, SDK 26), cleanly separated from platform-dependent font glyph metrics. During verification, the `1280×720` differential test caught and fixed a real Compose weighted-`maxWidth` constraint defect (`Modifier.weight(..., fill = true)` bypassed `widthIn(max = 260.dp)` at `372.0 dp` vs `260.0 dp`; resolved with `fill = false` + `widthIn`/`heightIn` + `fillMaxWidth`/`fillMaxHeight`).
+
+| Fixture & Viewport | Nodes | JVM max delta | Android API 26 max delta | Status |
+| --- | ---: | ---: | ---: | --- |
+| `format3_parity_nested_flow` @ `800×480` | 11 (+1 collapsed excluded) | `0.0 dp` | `0.0 dp` | PASS (`<= 1.0 dp`) |
+| `format3_parity_box_absolute` @ `600×400` | 7 (incl. clipped overflow) | `0.0 dp` | `0.0 dp` | PASS (`<= 1.0 dp`) |
+| `format3_parity_responsive` @ `800×480` | 8 | `0.0 dp` | — | PASS (`<= 1.0 dp`) |
+| `format3_parity_responsive` @ `1280×720` | 8 | `0.0 dp` | — | PASS (`<= 1.0 dp`) |
+| `format3_parity_responsive` @ `480×320` | 8 | `0.667 dp` | `0.667 dp` | PASS (`<= 1.0 dp`) |
+
+### Verified Test Suites (Private Draft PR #59 `703571c91f84a928ea7cb37ca0ccd7bb63d2ca40`)
+- **Rust (`crates/runtime-package`):** `cargo fmt --check`, strict Clippy `-D warnings`, `cargo test --locked` **16/16 PASS**.
+- **Frontend (`src/layout-preview.ts`, `tests/layout-preview.test.mjs`):** `tsc --noEmit` PASS; **10/10 PASS**.
+- **Kotlin JVM:** `:core:jvmTest` **245/245 PASS**, `:hmi-ui:jvmTest` **8/8 PASS** (`CanonicalLayoutParityTest` 6/6 incl. malformed/unsupported refusal suite + `HoldButtonTest` 2/2), `:runtime:jvmTest` **49/49 PASS** (`Format3PackageDecoderTest` 5/5 + `SignedPackageTrustTest` 15/15).
+- **Android API 26 (`hmistudio-api-26`, SDK 26):** **8/8 PASS** (`CanonicalLayoutParityAndroidTest` 3/3 + `Format3AndroidDecoderTest` 3/3 + `SignedPackagesOnAndroidTest` 2/2).
+
+### Remaining Limitations (Subsequent Slices)
+- `grid`, `scroll`, `instance`, and wrapped `row`/`column` (`wrap = true`) fail closed with actionable diagnostics.
+- Format-3 `LIVE` connections, tags and write policies, bindings, expressions, actions, themes, assets, localization keys and manual RUST-05 acceptance remain open.
+
+The engineering preview's Box alignment is covered by a browser regression using the signed Box/Absolute fixture above. With Vite running, execute `python3 tests/box-preview-dom.py tests/fixtures/format3_parity_box_absolute.hmipkg` in an environment with Playwright and Chromium. The test supplies the project through the desktop snapshot bridge and measures the rendered DOM at the current zoom. In root-relative logical units, the 80×80 badge starts at (260, 160), the absolute layer at (150, 100), and the overflow child has a visible area of 60×30. The paired runtime tests open the same signed archive using the device admission policy and render the active screen through RuntimeRoot.
+
+### Signing dependency correction (2026-11-29)
+
+The PR #42 baseline at `970dfaf` pinned `ed25519-dalek 2.2.0` and locked `curve25519-dalek 4.1.3`. RUSTSEC-2026-0620 requires 5.1.0 or later on the patched release line. The package now pins stable `ed25519-dalek 3.0.0` with the `zeroize` feature and locks `curve25519-dalek 5.1.0`. Package verification calls `verify_strict` on the original manifest bytes.
+
+Cargo audit 0.23.0 reported one vulnerability on the baseline and zero on the corrected runtime-package lockfile. All 16 locked package tests and all-target Clippy passed. Running the same emitter with `--f01-f02-boundaries --format3-nested --format3-parity` on both revisions produced identical bytes and package IDs for all 13 archives. All archive digests match the entries above, including the signed Box archive used by the runtime tests.

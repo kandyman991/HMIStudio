@@ -226,3 +226,32 @@ Frozen canonical schema v2 (`crates/project-model/schema/hmi-project.v2.schema.j
     - `tag-pulse-max`: `CommandKind.MOMENTARY`, `pulseMs=5000` (`effectivePulseMs=5000`), `confirm=true`
     - `tag-sp-i64`: `CommandKind.SETPOINT`, `min=-9007199254740992` (`-9.007199254740992E15`), `max=9007199254740994` (`9.007199254740994E15`), `step=2` (`2.0`)
     - `tag-sp-f64`: `CommandKind.SETPOINT`, `min=-12.5`, `max=12.5`, `step=0.5`
+
+## 10. REUSE-04 P2 — First Working Format-3 Canonical Decoder Slice (2026-11-29)
+
+REUSE-04 P1 merged to `main` via PR #40 at `0b05bd99c0eb112f200c87d64e08c57ead8615db`. This section records the **first REUSE-04 P2 slice**: a deterministic Rust format-3 canonical package writer (`crates/runtime-package`) paired with an explicit format-3 decoder in the private Kotlin runtime, proven end-to-end on JVM and Android API 26 with format-2 regressions green. Private Kotlin source and private test harnesses remain strictly in the private repository.
+
+### Format-3 Wire Contract (First Slice)
+- **Archive & integrity:** Identical single-disk ordinary ZIP rules, limits (`MAX_PACKAGE_BYTES = 64 MiB`, `MAX_ENTRY_BYTES = 48 MiB`, `MAX_ENTRIES = 8`), fixed DOS timestamp `1980-01-01 00:00:00`, canonical entry order (`manifest.json`, `project.json`, `runtime.json`, optional `signature.json`), SHA-256 file checksums, and `packageId` formula (`SHA-256` of 4-space `manifest.json` with blank `packageId`).
+- **Format & schema dispatch:** `manifest.format = 3`, `manifest.schemaVersion = 2`. `project.json` carries frozen canonical schema-v2 JSON (`format = "hmi-studio.project"`, `schemaVersion = 2`, max node depth `32`, unique screen/node IDs). Unsupported package formats (e.g. `4`) and incompatible canonical schema versions (e.g. `1`, `3`) fail closed.
+- **Signing & dev/simulation policy:** Signed format-3 packages carry `sequence > 0`, `publisherKeyId`, and `signature.json` (Ed25519 over exact finalized `manifest.json` bytes) and pass through `PackageAdmission` + sequence anti-downgrade identically to format 2. Unsigned format-3 packages carry no signing fields and preserve the existing D-004 development/simulation policy (refused on `NETWORK`; allowed on `FILE` only when `allowUntrustedFiles = true`). Format 1 and format 2 remain fully supported.
+
+### Deterministic Format-3 Fixtures (`emit_interop_fixtures --format3-nested`)
+Synthetic frozen schema-v2 project `prj-p2-nested` (`"Nested Layout P2"`, screen `scr-overview` `"Line 1 Overview"`, root `Column` `n-root` -> children `[n-title (text), n-toolbar (Row -> [n-status (indicator), n-start-btn (button)]), n-footer (text)]`):
+| Fixture | Format | Size | `packageId` | Archive SHA-256 |
+| --- | --- | ---: | --- | --- |
+| `format3_nested_v2_signed_seq1.hmipkg` | 3 (TV1, seq 1, `SIMULATED`) | 1892 B | `d31b525786144389934829b4659c3412191b6ef45602921f48ab90de8aad28e0` | `8f2e50cac912a49014cc5a322d89564c1f3e311c49cdc09a39db044dc093aebf` |
+| `format3_nested_v2_unsigned.hmipkg` | 3 (unsigned, `SIMULATED`) | 1534 B | `5e77e53ea3db7e3d5ee317d24ace0420c9a2dfc2c41a2c80dcaa733351ee1de0` | `9cfdc33c143612a3967914ef20c5df2e79a43824d4e2f23561c3c302325215a9` |
+
+### Verified Cross-Platform Results
+- **Tested revisions:** HMIStudio `main` base `0b05bd99c0eb112f200c87d64e08c57ead8615db` (P2 branch `feat/reuse-04-p2-format3-decoder`); private runtime development base `b812bf85d86df7edfa89b335cd00e87efe52a8e0` (P1 baseline was `92a612d`), private format-3 draft PR #58 head `97b5888ad5dcf07795edca0f32f422009bac0cd6`; OpenJDK `21.0.13.1`, Gradle `9.5.0`, `hmistudio-api-26` emulator (`ro.build.version.sdk = 26`, `Build.VERSION.SDK_INT = 26`, Android `8.0.0`, `x86_64`).
+- **Rust (`crates/runtime-package`):** `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, `cargo test --locked` **15 passed, 0 failed, 0 skipped** (5 unit + 8 `compiler` + 2 `format3`).
+- **Kotlin JVM:**
+  - `:core:jvmTest`: **245 passed, 0 failed, 0 skipped** (including format-1/2 `RuntimePackagesTest` 5/5 and `SignedPackagesTest` 5/5).
+  - `:runtime:jvmTest`: **48 passed, 0 failed, 0 skipped** (including `Format3PackageDecoderTest` 4/4: `jvmAdmitsAndDecodesFormat3NestedLayoutPackage`, `jvmRefusesUnsupportedPackageFormatVersion`, `jvmRefusesIncompatibleCanonicalSchemaVersion`, `jvmRefusesMalformedAndIntegrityFailingFormat3Payload`; plus `SignedPackageTrustTest` 15/15).
+- **Android API 26 (`:runtime-android:connectedDebugAndroidTest` on `hmistudio-api-26`, SDK 26):** **4 passed, 0 failed, 0 skipped** (`Format3AndroidDecoderTest` 2/2: `androidApi26AdmitsAndDecodesFormat3NestedLayoutPackage`, `androidApi26RefusesUnsupportedFormatIncompatibleSchemaAndMalformedPayload`; `SignedPackagesOnAndroidTest` 2/2: `rfc8032VectorsAndTheDesktopInteropSignatureMatch`, `aSignedPackageIsAdmittedOnlyFromAPairedPublisherAndUnchanged`).
+
+### Unsupported in This First P2 Decoder Slice (Subsequent Work)
+- Compose `hmi-ui` semantic layout rendering parity and visual/bounds comparison against Tauri preview.
+- Canonical layout elements beyond `column`/`row`/`box`/`absolute`/`component` (`grid`, `scroll`, `instance`).
+- Format-3 `LIVE` mode (external connections, tag mappings, write policies), bindings, expressions, actions, themes, embedded assets, localization keys, and manual RUST-05 acceptance.

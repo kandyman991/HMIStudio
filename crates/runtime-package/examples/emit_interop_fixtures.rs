@@ -22,13 +22,15 @@ use hmi_project_model::model::v2::{
 };
 use hmi_project_model::model::v2_bindings::{EnumerationDefinition, EnumerationEntry};
 use hmi_project_model::model::{
-    ComponentKind, Connection, DataType, DriverKind, Element, EngineeringUnit, LocalizedText, Node,
-    Position, Project, Resource, ResourceKind, Screen, ScreenKind, Size, Tag, TagAccess,
+    Arrangement, ComponentKind, Connection, CrossAlignment, DataType, DriverKind, Element,
+    EngineeringUnit, Insets, LocalizedText, Node, Position, Project, Resource, ResourceKind,
+    Screen, ScreenKind, Size, Tag, TagAccess,
 };
 use hmi_runtime_package::{
-    build_signed_package, build_unsigned_package, compile_project, BuiltPackage, CompileMode,
-    CompileOptions, Compression, Ed25519TestSigner, RuntimeSettings, RuntimeValues,
-    SignedPackageMeta, UnsignedPackageMeta,
+    build_canonical_signed_package, build_canonical_unsigned_package, build_signed_package,
+    build_unsigned_package, compile_project, BuiltPackage, CompileMode, CompileOptions,
+    Compression, Ed25519TestSigner, RuntimeSettings, RuntimeValues, SignedPackageMeta,
+    UnsignedPackageMeta,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -250,6 +252,7 @@ fn write_pkg(out_dir: &Path, name: &str, pkg: &BuiltPackage) -> Result<Value, St
         "format": match pkg.format() {
             hmi_runtime_package::PackageFormat::Format1Unsigned => 1,
             hmi_runtime_package::PackageFormat::Format2Signed => 2,
+            hmi_runtime_package::PackageFormat::Format3Canonical => 3,
         },
         "packageId": pkg.package_id(),
         "archiveSha256": pkg.archive_sha256(),
@@ -428,13 +431,119 @@ fn build_f01_f02_boundaries_v10() -> Result<Project, String> {
     Ok(project)
 }
 
+fn build_format3_nested_v2() -> Result<Project, String> {
+    let mut title = Node::new(
+        NodeId::new("n-title").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Text,
+        },
+    );
+    title.name = Some("Header Title".into());
+    title
+        .properties
+        .insert("text".into(), json!("Line 1 Control"));
+    title.properties.insert("maxLines".into(), json!(1));
+    title
+        .properties
+        .insert("overflow".into(), json!("ellipsis"));
+
+    let mut status = Node::new(
+        NodeId::new("n-status").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Indicator,
+        },
+    );
+    status.name = Some("Pump Indicator".into());
+    status
+        .properties
+        .insert("label".into(), json!("Pump Ready"));
+    status.properties.insert("active".into(), json!(true));
+    status.properties.insert("shape".into(), json!("circle"));
+    status.properties.insert("blink".into(), json!(false));
+
+    let mut start_btn = Node::new(
+        NodeId::new("n-start-btn").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Button,
+        },
+    );
+    start_btn.name = Some("Start Button".into());
+    start_btn
+        .properties
+        .insert("text".into(), json!("Start Pump"));
+    start_btn
+        .properties
+        .insert("behavior".into(), json!("action"));
+
+    let mut toolbar = Node::new(
+        NodeId::new("n-toolbar").map_err(|e| e.to_string())?,
+        Element::Row {
+            arrangement: Arrangement::SpaceBetween,
+            alignment: CrossAlignment::Center,
+            spacing: 8.0,
+            wrap: false,
+        },
+    );
+    toolbar.name = Some("Toolbar Row".into());
+    toolbar.layout.padding = Insets::all(8.0);
+    toolbar.children.push(status);
+    toolbar.children.push(start_btn);
+
+    let mut footer = Node::new(
+        NodeId::new("n-footer").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Text,
+        },
+    );
+    footer.name = Some("Footer Label".into());
+    footer.properties.insert("text".into(), json!("Station A"));
+    footer.properties.insert("maxLines".into(), json!(2));
+    footer.properties.insert("overflow".into(), json!("clip"));
+
+    let mut root = Node::new(
+        NodeId::new("n-root").map_err(|e| e.to_string())?,
+        Element::Column {
+            arrangement: Arrangement::Start,
+            alignment: CrossAlignment::Start,
+            spacing: 12.0,
+            wrap: false,
+        },
+    );
+    root.name = Some("Root Column".into());
+    root.layout.width = Size::fixed(800.0);
+    root.layout.height = Size::fixed(480.0);
+    root.layout.padding = Insets::all(16.0);
+    root.children.push(title);
+    root.children.push(toolbar);
+    root.children.push(footer);
+
+    let screen = Screen {
+        id: ScreenId::new("scr-overview").map_err(|e| e.to_string())?,
+        name: "Overview".into(),
+        kind: ScreenKind::Page,
+        title: Some(LocalizedText::Literal("Line 1 Overview".into())),
+        design_profile: None,
+        events: Vec::new(),
+        root,
+        extensions: BTreeMap::new(),
+    };
+    let mut project = Project::new(
+        ProjectId::new("prj-p2-nested").map_err(|e| e.to_string())?,
+        "Nested Layout P2",
+        screen,
+    );
+    project.metadata.description =
+        Some("Synthetic REUSE-04 P2 canonical schema-v2 nested layout fixture".into());
+    Ok(project)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
-    let out_dir = args
-        .first()
-        .map(PathBuf::from)
-        .ok_or("usage: emit_interop_fixtures <output-dir> [--f01-f02-boundaries]")?;
+    let out_dir = args.first().map(PathBuf::from).ok_or(
+        "usage: emit_interop_fixtures <output-dir> [--f01-f02-boundaries] [--format3-nested]",
+    )?;
     let include_boundaries = args.iter().skip(1).any(|a| a == "--f01-f02-boundaries");
+    let include_format3 = args.iter().skip(1).any(|a| a == "--format3-nested");
     fs::create_dir_all(&out_dir)?;
 
     let tv1 = make_fingerprint_signer(TV1_SEED)?;
@@ -595,6 +704,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &out_dir,
             "f01_f02_boundaries_v10_signed_seq1.hmipkg",
             &boundaries_pkg,
+        )?);
+    }
+
+    if include_format3 {
+        let nested_v2 = build_format3_nested_v2()?;
+        let nested_signed = build_canonical_signed_package(
+            &nested_v2,
+            sim_settings,
+            SignedPackageMeta {
+                version: "3.0.0".into(),
+                created_at_ms: 1_700_000_003_000,
+                created_by: "reuse-04-p2-interop".into(),
+                sequence: 1,
+            },
+            &tv1,
+            Compression::Deflated,
+        )?;
+        let nested_unsigned = build_canonical_unsigned_package(
+            &nested_v2,
+            sim_settings,
+            UnsignedPackageMeta {
+                version: "3.0.0".into(),
+                created_at_ms: 1_700_000_003_000,
+                created_by: "reuse-04-p2-interop".into(),
+            },
+            Compression::Deflated,
+        )?;
+        packages.push(write_pkg(
+            &out_dir,
+            "format3_nested_v2_signed_seq1.hmipkg",
+            &nested_signed,
+        )?);
+        packages.push(write_pkg(
+            &out_dir,
+            "format3_nested_v2_unsigned.hmipkg",
+            &nested_unsigned,
         )?);
     }
 

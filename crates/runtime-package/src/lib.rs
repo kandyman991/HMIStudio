@@ -21,9 +21,10 @@ pub mod signing;
 
 pub use compiler::{compile_project, CompileError, CompileMode, CompileOptions, CompiledProject};
 pub use package::{
-    build_signed_package, build_unsigned_package, BuiltPackage, Compression, ManifestFile,
-    PackageBuildError, PackageFormat, PackageManifest, RuntimeSettings, RuntimeValues,
-    SignedPackageMeta, UnsignedPackageMeta,
+    build_canonical_signed_package, build_canonical_unsigned_package, build_signed_package,
+    build_unsigned_package, BuiltPackage, Compression, ManifestFile, PackageBuildError,
+    PackageFormat, PackageManifest, RuntimeSettings, RuntimeValues, SignedPackageMeta,
+    UnsignedPackageMeta,
 };
 pub use signing::{
     Ed25519TestSigner, ManifestSigner, PackageSignature, SigningError, ED25519_ALGORITHM,

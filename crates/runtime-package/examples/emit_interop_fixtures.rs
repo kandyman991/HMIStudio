@@ -22,9 +22,9 @@ use hmi_project_model::model::v2::{
 };
 use hmi_project_model::model::v2_bindings::{EnumerationDefinition, EnumerationEntry};
 use hmi_project_model::model::{
-    Arrangement, ComponentKind, Connection, CrossAlignment, DataType, DriverKind, Element,
-    EngineeringUnit, Insets, LocalizedText, Node, Position, Project, Resource, ResourceKind,
-    Screen, ScreenKind, Size, Tag, TagAccess,
+    Alignment, Arrangement, ComponentKind, Connection, CrossAlignment, DataType, DriverKind,
+    Element, EngineeringUnit, Insets, LocalizedText, Node, Position, Project, Resource,
+    ResourceKind, Screen, ScreenKind, Size, Tag, TagAccess, Visibility,
 };
 use hmi_runtime_package::{
     build_canonical_signed_package, build_canonical_unsigned_package, build_signed_package,
@@ -537,6 +537,381 @@ fn build_format3_nested_v2() -> Result<Project, String> {
     Ok(project)
 }
 
+fn build_format3_parity_nested_flow() -> Result<Project, String> {
+    let mut header = Node::new(
+        NodeId::new("n-header").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Text,
+        },
+    );
+    header.layout.width = Size::fill();
+    header.layout.height = Size::fixed(40.0);
+    header
+        .properties
+        .insert("text".into(), json!("Line 1 Control"));
+    header.properties.insert("maxLines".into(), json!(1));
+    header
+        .properties
+        .insert("overflow".into(), json!("ellipsis"));
+
+    let mut ind = Node::new(
+        NodeId::new("n-ind").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Indicator,
+        },
+    );
+    ind.layout.width = Size::fill();
+    ind.layout.height = Size::fixed(36.0);
+    ind.properties.insert("label".into(), json!("Pump Ready"));
+    ind.properties.insert("active".into(), json!(true));
+    ind.properties.insert("shape".into(), json!("circle"));
+
+    let mut btn = Node::new(
+        NodeId::new("n-btn").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Button,
+        },
+    );
+    btn.layout.width = Size::fixed(140.0);
+    btn.layout.height = Size::fixed(40.0);
+    btn.layout.cross_align = Some(CrossAlignment::Center);
+    btn.properties.insert("text".into(), json!("Start"));
+    btn.properties.insert("behavior".into(), json!("action"));
+
+    let mut left_card = Node::new(
+        NodeId::new("n-left-card").map_err(|e| e.to_string())?,
+        Element::Column {
+            arrangement: Arrangement::Start,
+            alignment: CrossAlignment::Start,
+            spacing: 8.0,
+            wrap: false,
+        },
+    );
+    left_card.layout.width = Size::fixed(200.0);
+    left_card.layout.height = Size::fill();
+    left_card.layout.padding = Insets::all(10.0);
+    left_card.children.push(ind);
+    left_card.children.push(btn);
+
+    let mut top_rect = Node::new(
+        NodeId::new("n-top-rect").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Rectangle,
+        },
+    );
+    top_rect.layout.width = Size::fill();
+    top_rect.layout.height = Size::fixed(50.0);
+
+    let mut hidden_rect = Node::new(
+        NodeId::new("n-hidden-rect").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Rectangle,
+        },
+    );
+    hidden_rect.layout.width = Size::fill();
+    hidden_rect.layout.height = Size::fixed(30.0);
+    hidden_rect.layout.visibility = Visibility::Hidden;
+
+    let mut collapsed_rect = Node::new(
+        NodeId::new("n-collapsed-rect").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Rectangle,
+        },
+    );
+    collapsed_rect.layout.width = Size::fill();
+    collapsed_rect.layout.height = Size::fixed(80.0);
+    collapsed_rect.layout.visibility = Visibility::Collapsed;
+
+    let mut bottom_rect = Node::new(
+        NodeId::new("n-bottom-rect").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Rectangle,
+        },
+    );
+    bottom_rect.layout.width = Size::Fill { fraction: 0.5 };
+    bottom_rect.layout.height = Size::fixed(40.0);
+    bottom_rect.layout.cross_align = Some(CrossAlignment::End);
+
+    let mut right_pane = Node::new(
+        NodeId::new("n-right-pane").map_err(|e| e.to_string())?,
+        Element::Column {
+            arrangement: Arrangement::SpaceBetween,
+            alignment: CrossAlignment::Start,
+            spacing: 0.0,
+            wrap: false,
+        },
+    );
+    right_pane.layout.weight = Some(1.0);
+    right_pane.layout.height = Size::fill();
+    right_pane.layout.padding = Insets::all(10.0);
+    right_pane.children.push(top_rect);
+    right_pane.children.push(hidden_rect);
+    right_pane.children.push(collapsed_rect);
+    right_pane.children.push(bottom_rect);
+
+    let mut main_row = Node::new(
+        NodeId::new("n-main-row").map_err(|e| e.to_string())?,
+        Element::Row {
+            arrangement: Arrangement::Start,
+            alignment: CrossAlignment::Center,
+            spacing: 12.0,
+            wrap: false,
+        },
+    );
+    main_row.layout.width = Size::fill();
+    main_row.layout.weight = Some(1.0);
+    main_row.layout.padding = Insets::all(8.0);
+    main_row.children.push(left_card);
+    main_row.children.push(right_pane);
+
+    let mut footer = Node::new(
+        NodeId::new("n-footer").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Text,
+        },
+    );
+    footer.layout.width = Size::fill();
+    footer.layout.height = Size::fixed(28.0);
+    footer.properties.insert("text".into(), json!("Station A"));
+    footer.properties.insert("maxLines".into(), json!(1));
+    footer.properties.insert("overflow".into(), json!("clip"));
+
+    let mut root = Node::new(
+        NodeId::new("n-root").map_err(|e| e.to_string())?,
+        Element::Column {
+            arrangement: Arrangement::Start,
+            alignment: CrossAlignment::Start,
+            spacing: 12.0,
+            wrap: false,
+        },
+    );
+    root.layout.width = Size::fixed(800.0);
+    root.layout.height = Size::fixed(480.0);
+    root.layout.padding = Insets::all(16.0);
+    root.children.push(header);
+    root.children.push(main_row);
+    root.children.push(footer);
+
+    let screen = Screen {
+        id: ScreenId::new("scr-nested-flow").map_err(|e| e.to_string())?,
+        name: "Nested Flow".into(),
+        kind: ScreenKind::Page,
+        title: Some(LocalizedText::Literal("Nested Flow Parity".into())),
+        design_profile: None,
+        events: Vec::new(),
+        root,
+        extensions: BTreeMap::new(),
+    };
+    Ok(Project::new(
+        ProjectId::new("prj-parity-flow").map_err(|e| e.to_string())?,
+        "Parity Nested Flow",
+        screen,
+    ))
+}
+
+fn build_format3_parity_box_absolute() -> Result<Project, String> {
+    let mut bg = Node::new(
+        NodeId::new("n-bg-panel").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Rectangle,
+        },
+    );
+    bg.layout.width = Size::fill();
+    bg.layout.height = Size::fill();
+
+    let mut badge = Node::new(
+        NodeId::new("n-centered-badge").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Ellipse,
+        },
+    );
+    badge.layout.width = Size::fixed(80.0);
+    badge.layout.height = Size::fixed(80.0);
+    badge.layout.z_index = 2;
+
+    let mut abs_a = Node::new(
+        NodeId::new("n-abs-a").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Rectangle,
+        },
+    );
+    abs_a.layout.width = Size::fixed(90.0);
+    abs_a.layout.height = Size::fixed(50.0);
+    abs_a.layout.position = Some(Position { x: 15.0, y: 25.0 });
+
+    let mut abs_b = Node::new(
+        NodeId::new("n-abs-b").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::NumericDisplay,
+        },
+    );
+    abs_b.layout.width = Size::fixed(110.0);
+    abs_b.layout.height = Size::fixed(40.0);
+    abs_b.layout.position = Some(Position { x: 160.0, y: 110.0 });
+
+    let mut abs_overflow = Node::new(
+        NodeId::new("n-abs-overflow").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Rectangle,
+        },
+    );
+    abs_overflow.layout.width = Size::fixed(120.0);
+    abs_overflow.layout.height = Size::fixed(60.0);
+    abs_overflow.layout.position = Some(Position { x: 240.0, y: 170.0 });
+
+    let mut abs_layer = Node::new(
+        NodeId::new("n-abs-layer").map_err(|e| e.to_string())?,
+        Element::Absolute {},
+    );
+    abs_layer.layout.width = Size::fixed(300.0);
+    abs_layer.layout.height = Size::fixed(200.0);
+    abs_layer.layout.clip = true;
+    abs_layer.layout.z_index = 1;
+    abs_layer.children.push(abs_a);
+    abs_layer.children.push(abs_b);
+    abs_layer.children.push(abs_overflow);
+
+    let mut root = Node::new(
+        NodeId::new("n-box-root").map_err(|e| e.to_string())?,
+        Element::Box {
+            content_alignment: Alignment::Center,
+        },
+    );
+    root.layout.width = Size::fixed(600.0);
+    root.layout.height = Size::fixed(400.0);
+    root.layout.padding = Insets::all(20.0);
+    root.layout.clip = true;
+    root.children.push(bg);
+    root.children.push(abs_layer);
+    root.children.push(badge);
+
+    let screen = Screen {
+        id: ScreenId::new("scr-box-abs").map_err(|e| e.to_string())?,
+        name: "Box Absolute".into(),
+        kind: ScreenKind::Page,
+        title: Some(LocalizedText::Literal("Box and Absolute Parity".into())),
+        design_profile: None,
+        events: Vec::new(),
+        root,
+        extensions: BTreeMap::new(),
+    };
+    Ok(Project::new(
+        ProjectId::new("prj-parity-box-abs").map_err(|e| e.to_string())?,
+        "Parity Box Absolute",
+        screen,
+    ))
+}
+
+fn build_format3_parity_responsive() -> Result<Project, String> {
+    let mut banner = Node::new(
+        NodeId::new("n-resp-banner").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Rectangle,
+        },
+    );
+    banner.layout.width = Size::fill();
+    banner.layout.height = Size::fixed(48.0);
+
+    let mut nav = Node::new(
+        NodeId::new("n-resp-nav").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Rectangle,
+        },
+    );
+    nav.layout.width = Size::fixed(120.0);
+    nav.layout.height = Size::fill();
+
+    let mut top = Node::new(
+        NodeId::new("n-resp-top").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Rectangle,
+        },
+    );
+    top.layout.width = Size::fill();
+    top.layout.weight = Some(1.0);
+
+    let mut bottom = Node::new(
+        NodeId::new("n-resp-bottom").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Rectangle,
+        },
+    );
+    bottom.layout.width = Size::Fill { fraction: 0.5 };
+    bottom.layout.height = Size::fixed(60.0);
+    bottom.layout.cross_align = Some(CrossAlignment::Center);
+
+    let mut content = Node::new(
+        NodeId::new("n-resp-content").map_err(|e| e.to_string())?,
+        Element::Column {
+            arrangement: Arrangement::Start,
+            alignment: CrossAlignment::Start,
+            spacing: 8.0,
+            wrap: false,
+        },
+    );
+    content.layout.weight = Some(2.0);
+    content.layout.height = Size::fill();
+    content.children.push(top);
+    content.children.push(bottom);
+
+    let mut aside = Node::new(
+        NodeId::new("n-resp-aside").map_err(|e| e.to_string())?,
+        Element::Component {
+            kind: ComponentKind::Gauge,
+        },
+    );
+    aside.layout.weight = Some(1.0);
+    aside.layout.height = Size::fill();
+    aside.layout.min_width = Some(80.0);
+    aside.layout.max_width = Some(260.0);
+
+    let mut body = Node::new(
+        NodeId::new("n-resp-body").map_err(|e| e.to_string())?,
+        Element::Row {
+            arrangement: Arrangement::Start,
+            alignment: CrossAlignment::Start,
+            spacing: 10.0,
+            wrap: false,
+        },
+    );
+    body.layout.width = Size::fill();
+    body.layout.weight = Some(1.0);
+    body.children.push(nav);
+    body.children.push(content);
+    body.children.push(aside);
+
+    let mut root = Node::new(
+        NodeId::new("n-resp-root").map_err(|e| e.to_string())?,
+        Element::Column {
+            arrangement: Arrangement::Start,
+            alignment: CrossAlignment::Start,
+            spacing: 10.0,
+            wrap: false,
+        },
+    );
+    root.layout.width = Size::fill();
+    root.layout.height = Size::fill();
+    root.layout.padding = Insets::all(12.0);
+    root.children.push(banner);
+    root.children.push(body);
+
+    let screen = Screen {
+        id: ScreenId::new("scr-responsive").map_err(|e| e.to_string())?,
+        name: "Responsive".into(),
+        kind: ScreenKind::Page,
+        title: Some(LocalizedText::Literal("Responsive Viewports Parity".into())),
+        design_profile: None,
+        events: Vec::new(),
+        root,
+        extensions: BTreeMap::new(),
+    };
+    Ok(Project::new(
+        ProjectId::new("prj-parity-responsive").map_err(|e| e.to_string())?,
+        "Parity Responsive",
+        screen,
+    ))
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
     let out_dir = args.first().map(PathBuf::from).ok_or(
@@ -544,6 +919,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let include_boundaries = args.iter().skip(1).any(|a| a == "--f01-f02-boundaries");
     let include_format3 = args.iter().skip(1).any(|a| a == "--format3-nested");
+    let include_parity = args.iter().skip(1).any(|a| a == "--format3-parity");
     fs::create_dir_all(&out_dir)?;
 
     let tv1 = make_fingerprint_signer(TV1_SEED)?;
@@ -741,6 +1117,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "format3_nested_v2_unsigned.hmipkg",
             &nested_unsigned,
         )?);
+    }
+
+    if include_parity {
+        for (file_name, proj, seq) in [
+            (
+                "format3_parity_nested_flow.hmipkg",
+                build_format3_parity_nested_flow()?,
+                1_i64,
+            ),
+            (
+                "format3_parity_box_absolute.hmipkg",
+                build_format3_parity_box_absolute()?,
+                2_i64,
+            ),
+            (
+                "format3_parity_responsive.hmipkg",
+                build_format3_parity_responsive()?,
+                3_i64,
+            ),
+        ] {
+            let built = build_canonical_signed_package(
+                &proj,
+                sim_settings,
+                SignedPackageMeta {
+                    version: "3.1.0".into(),
+                    created_at_ms: 1_700_000_005_000 + seq * 100,
+                    created_by: "reuse-04-p2-parity".into(),
+                    sequence: seq,
+                },
+                &tv1,
+                Compression::Deflated,
+            )?;
+            packages.push(write_pkg(&out_dir, file_name, &built)?);
+        }
     }
 
     let meta = json!({

@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {nodeStyle,sizeCss,previewLimit,parseFixed,fitPreview,changeZoom} from "../src/layout-preview.ts";
+import {nodeStyle,sizeCss,previewLimit,parseFixed,fitPreview,changeZoom,computePreviewBounds} from "../src/layout-preview.ts";
 test("fixed, fill and intrinsic sizes map without coercion",()=>{
   assert.equal(sizeCss({mode:"fixed",value:0}),0);
   assert.equal(sizeCss({mode:"fill",fraction:0.5}),"50%");
@@ -75,4 +75,50 @@ test("v2 preview resolves labels by default locale and isolates contract lookup"
  assert.equal(localizedLabel("literal",p),"literal");
  const style=nodeStyle({element:{type:"component",kind:"line"},layout:{position:{x:12,y:8}}},{type:"absolute"});
  assert.equal(style.position,"absolute");assert.equal(style.left,12);assert.equal(style.top,8);
+});
+
+test("computePreviewBounds resolves nested Column/Row/Box/Absolute, visibility, clip and resizing deterministically",()=>{
+  const nested={
+    id:"n-root",element:{type:"column",spacing:12},layout:{width:{mode:"fixed",value:800},height:{mode:"fixed",value:480},padding:{top:16,end:16,bottom:16,start:16}},
+    children:[
+      {id:"n-hdr",element:{type:"component",kind:"text"},layout:{width:{mode:"fill"},height:{mode:"fixed",value:40}}},
+      {id:"n-row",element:{type:"row",spacing:10,alignment:"center"},layout:{width:{mode:"fill"},weight:1},children:[
+        {id:"n-left",element:{type:"component",kind:"rectangle"},layout:{width:{mode:"fixed",value:200},height:{mode:"fill"}}},
+        {id:"n-right",element:{type:"column",arrangement:"spaceBetween"},layout:{weight:1,height:{mode:"fill"}},children:[
+          {id:"n-top",element:{type:"component",kind:"rectangle"},layout:{width:{mode:"fill"},height:{mode:"fixed",value:50}}},
+          {id:"n-hid",element:{type:"component",kind:"rectangle"},layout:{width:{mode:"fill"},height:{mode:"fixed",value:30},visibility:"hidden"}},
+          {id:"n-col",element:{type:"component",kind:"rectangle"},layout:{width:{mode:"fill"},height:{mode:"fixed",value:80},visibility:"collapsed"}},
+          {id:"n-bot",element:{type:"component",kind:"rectangle"},layout:{width:{mode:"fill",fraction:0.5},height:{mode:"fixed",value:40},crossAlign:"end"}}
+        ]}
+      ]},
+      {id:"n-ftr",element:{type:"component",kind:"text"},layout:{width:{mode:"fill"},height:{mode:"fixed",value:28}}}
+    ]
+  };
+  const boxes=Object.fromEntries(computePreviewBounds(nested,800,480).map(b=>[b.id,b]));
+  assert.equal(boxes["n-col"],undefined);
+  assert.equal(boxes["n-hid"].visibility,"hidden");
+  assert.equal(boxes["n-hdr"].width,768);assert.equal(boxes["n-hdr"].y,16);
+  assert.equal(boxes["n-row"].height,356);
+  assert.equal(boxes["n-right"].width,558);
+  assert.equal(boxes["n-bot"].width,279);
+  assert.equal(boxes["n-bot"].x,boxes["n-right"].x+279);
+  assert.equal(boxes["n-ftr"].y,436);
+
+  const boxAbs={
+    id:"n-box",element:{type:"box",contentAlignment:"center"},layout:{width:{mode:"fixed",value:600},height:{mode:"fixed",value:400},padding:{top:20,end:20,bottom:20,start:20},clip:true},
+    children:[
+      {id:"n-abs",element:{type:"absolute"},layout:{width:{mode:"fixed",value:300},height:{mode:"fixed",value:200},clip:true},children:[
+        {id:"n-a",element:{type:"component",kind:"rectangle"},layout:{width:{mode:"fixed",value:90},height:{mode:"fixed",value:50},position:{x:15,y:25}}},
+        {id:"n-ov",element:{type:"component",kind:"rectangle"},layout:{width:{mode:"fixed",value:120},height:{mode:"fixed",value:60},position:{x:240,y:170}}}
+      ]}
+    ]
+  };
+  const ab=Object.fromEntries(computePreviewBounds(boxAbs,600,400).map(b=>[b.id,b]));
+  assert.equal(ab["n-abs"].x,150);assert.equal(ab["n-abs"].y,100);
+  assert.equal(ab["n-a"].x,165);assert.equal(ab["n-a"].y,125);
+  assert.equal(ab["n-ov"].clippedWidth,60);assert.equal(ab["n-ov"].clippedHeight,30);
+
+  assert.throws(()=>computePreviewBounds({id:"bad",element:{type:"grid"}},800,480),/Unsupported element type/);
+  assert.throws(()=>computePreviewBounds({id:"bad",element:{type:"row",wrap:true}},800,480),/Wrapped flow/);
+  assert.throws(()=>computePreviewBounds(nested,0,480),/Viewport dimensions/);
 });

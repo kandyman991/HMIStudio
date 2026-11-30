@@ -332,23 +332,98 @@ All 13 prior fixtures remain byte-identical. Two new signed format-3 fixtures co
   - `:runtime:jvmTest`: **54 passed, 0 failed, 0 skipped** (incl. `CanonicalPhase3E2eRuntimeTest`: signed `LIVE` admission, industrial mappings + Momentary/Maintained/Setpoint write policies, SecurityModel, dark theme, B5-07 PNG asset, live `en` -> `de` localization switch, screen navigation `scr-main` -> `scr-detail` -> `scr-main`, unauthorized write refusal, expression evaluation with `UNCERTAIN`/`BAD`/div-by-zero propagation, tampered asset refusal, untrusted signature refusal).
 - **Android API 26 (`:runtime-android:connectedDebugAndroidTest` on `hmistudio-api-26`, `ro.build.version.sdk = 26`):** **19 executed: 13 passed, 0 failed, 6 skipped** (incl. `CanonicalPhase3AndroidE2eTest` **2/2 PASS** covering `LIVE` admission, B5-07 PNG asset, `en` -> `de` switching, screen navigation, and `Grid`/`Instance`/wrapped `Row`/`Scroll` parity `<= 1.0 dp`; the 6 skipped cases are native engine-binary tests that skip when no native engine binary is bundled in the debug APK).
 
+### Phase 3 Final Validation & Milestone Closure Preparation (2026-11-30)
+
+#### Focused F01–F09 Verification & Consumer Defect Resolution
+All F01–F09 implementation boundaries were audited against live runtime execution (rather than mock existence alone):
+- **F01 (Bounded raster & SVG safety):** Bounded PNG/JPEG pixel decoding (`4 MiB` encoded cap, `4096x4096`, `16M` pixels, `64 MiB` RGBA8) and `SvgSanitizer` execute at both admission and render consumer boundaries, rejecting truncated/corrupt compressed payloads, oversized dimensions, and active SVG elements.
+- **F02 (Format-3 integrity & fixture preservation):** Ed25519 manifest signing, ZIP archive bounds (`8 MiB` archive and uncompressed total, `<= 32` entries), and negative asset checks (missing/extra/duplicate/tampered bytes) are verified fail-closed, with all **15** deterministic fixture `packageId`s and archive SHA-256 digests unchanged and format-1/2 import boundaries preserved.
+- **F03 (Fail-closed industrial writes & commissioning):** Read-only tag refusal, unknown/duplicate connection & tag refusal, exact IEEE 754 binary64 representability for `INT64` setpoint limits, momentary pulse bounds (`100..=5000 ms`), mandatory confirmation on maintained/setpoint writes, and simulator commissioning isolation are enforced fail-closed at both compiler and runtime consumers.
+- **F04 (Second-precision session expiry):** Exact `autoLogoutSeconds` (`1..=4_294_967_295`) expiration runs across tick and every write/action boundary, cancelling in-flight confirmations and disarming live control upon logout or expiry.
+- **F05 (Real engine integration):** Real native `hmi-engine` execution against isolated synthetic loopback and local OPC UA test servers verifies authorized writes, unauthorized/unarmed refusals, connection drop & process crash disarming, and clean reconnect without stale arming.
+- **F06 (Operator events, confirmation & popup routing):** Consumer audit uncovered two F06 edge cases in the paired runtime PR (#60) and resolved both with regression coverage: (1) canonical popup screens were not forwarding component events through the controller confirmation pipeline, and (2) components declaring both `click` and `press` shared one execution list rather than keeping each event's declared actions and permission checks isolated, while duplicate canonical event names on a single component are now rejected at decode time.
+- **F07 (Component instances & parameter binding):** Cycle detection, depth (`<= 16`) and expanded-node (`<= 1024`) budgets, scoped hierarchical IDs, and inherited permissions execute fail-closed. Consumer audit also fixed parameter-bound caption rendering on buttons and indicators when evaluated before a live tag snapshot arrives (preserving `---` fail-closed display on `Quality.BAD`).
+- **F08 (Real Chromium DOM vs Compose parity):** Headless Chromium workspace DOM boxes match Compose JVM and Android API 26/34 bounds within `<= 1.0 dp` (all 13 Phase 3 layout nodes verified).
+- **F09 (Expressions, transforms, themes, localization, gauges & refusals):** Value transforms (`Linear`, `Invert`, `Bit`, `Map`), Compose `ImageVector` graphical gauges (zero `Canvas`), theme tokens, live `en`/`de` switching, fail-closed `UNCERTAIN`/`BAD`/div-by-zero propagation, and strict unsupported-feature refusals are verified.
+
+#### Individual Explanation of Previously Skipped Android Tests & 20/20 Execution
+Earlier local runs of the Android instrumented suite reported **6 skipped** cases. Individual inspection confirmed every skip was an intentional `Assume` environment guard rather than incomplete functionality:
+1. **`EngineOnAndroidTest` native engine startup (`no engine in this build`):** Requires the `x86_64` `libhmiengine.so` binary built and packaged into the APK JNI directory.
+2. **`EngineOnAndroidTest` loopback live values (`no engine in this build`):** Same bundled native engine binary prerequisite.
+3. **`EngineOnAndroidTest` OPC UA live values over network:** Requires both bundled `libhmiengine.so` and host test-server `opcuaEndpoint` / `opcuaNamespace` instrumentation arguments.
+4. **`LiveRuntimeOnAndroidTest` armed momentary loopback command (`no engine in this build`):** Requires bundled `libhmiengine.so`.
+5. **`LiveRuntimeOnAndroidTest` on-screen live conveyor setup, arming & operation (`no engine in this build`):** Requires bundled `libhmiengine.so`.
+6. **`LiveRuntimeOnAndroidTest` OPC UA network setpoint write:** Requires both bundled `libhmiengine.so` and host test-server instrumentation arguments.
+
+With `x86_64` native engine packaging enabled and the isolated host OPC UA test server active, **all applicable Android suites ran with 0 skips**:
+- **Android API 26 (`hmistudio-api-26`):** **20 passed, 0 failed, 0 skipped** across all 8 instrumented suites + dedicated device-owner `KioskOnAndroidTest` (`deviceOwner=true`) **1/1 PASS**.
+- **Android API 34 (`hmistudio-api-34`):** **20 passed, 0 failed, 0 skipped** across all 8 instrumented suites + dedicated device-owner `KioskOnAndroidTest` (`deviceOwner=true`) **1/1 PASS**.
+
+#### Cumulative Legion Validation Matrix (2026-11-30)
+
+| Suite / Check | Scope & Conditions | Result |
+| --- | --- | --- |
+| `HMIStudio` `crates/engineering-core` | `fmt`, `clippy -D warnings`, `rustdoc`, `cargo test --locked` | **92 passed, 0 failed, 0 ignored** |
+| `HMIStudio` `crates/project-model` | `fmt`, `clippy -D warnings`, `rustdoc`, `cargo test --locked`, `validate` example | **104 passed, 0 failed, 0 ignored** |
+| `HMIStudio` `crates/tag-engine` | `fmt`, `clippy -D warnings`, `rustdoc`, `cargo test --locked` | **89 passed, 0 failed, 2 pre-existing ignored** |
+| `HMIStudio` `crates/legacy-import` | `fmt`, `clippy -D warnings`, `rustdoc`, `cargo test --locked` | **89 passed, 0 failed, 0 ignored** |
+| `HMIStudio` `crates/runtime-package` | `fmt`, `clippy -D warnings`, `rustdoc`, `cargo test --locked` | **18 passed, 0 failed, 0 ignored** |
+| `HMIStudio` `crates/hmi-engine` | `fmt`, `clippy --features test-server`, `rustdoc`, `cargo test --locked --features test-server -- --test-threads=1` | **81 passed, 0 failed, 0 ignored** |
+| `HMIStudio` `src-tauri` | `cargo fmt --check` (local `cargo test` skipped due to absent `libglib2.0-dev`; verified on hosted CI) | `fmt` PASS; full build/test on CI |
+| `HMIStudio` `cargo-audit` 0.23.0 | All 5 lockfiles (`engineering-core`, `legacy-import`, `runtime-package`, `hmi-engine`, `src-tauri`) | **0 vulnerabilities** |
+| `HMIStudio` CI, notices & roadmap | `.github/ci` unittests, `check_engine_notices.py`, `roadmap.test.mjs` | **32/32 CI**, **220 deps**, **10/10 roadmap** |
+| `HMIStudio` Frontend & Chromium DOM | `tsc --noEmit`, `vite build`, Node tests, headless Chromium `phase3-layout-dom.mjs` | **25/25 Node tests**, **13/13 DOM nodes** |
+| Deterministic interop fixtures | `emit_interop_fixtures --f01-f02-boundaries --format3-nested --format3-parity --format3-phase3` | **15/15 byte-identical** |
+| Paired runtime (`kandyman991/hmiforge#60`) engine | `fmt`, `clippy --features test-server`, `cargo test --features test-server` | **37/37 across 10 suites, 0 failed** (note: 2 pre-existing untouched advisories remain in the runtime repo's separate engine lockfile, outside Phase 3 scope; `HMIStudio/crates/hmi-engine/Cargo.lock` has 0) |
+| Paired runtime JVM & Desktop | Full Gradle verification with real `hmi-engine`, OPC UA & S7 test servers | **516 passed, 0 failed, 0 skipped** (core 245, hmi-ui 9, storage 27, tag-import 5, engine-client 13, studio-desktop 143, runtime 63, runtime-desktop 11) |
+| Paired runtime Android API 26 & 34 | Bundled `x86_64` engine + host OPC UA server + `deviceOwner=true` kiosk check | **API 26: 20/20 + 1/1 PASS**; **API 34: 20/20 + 1/1 PASS** (**0 skipped**) |
+
 ### O-11 Evaluation — Generated Kotlin Export (Requirement Retained)
-Under milestone criterion **O-11**, generated Kotlin source export was evaluated against the completed format-3 canonical runtime architecture:
+Under milestone criterion **O-11**, generated Kotlin/Compose source export was evaluated against the completed format-3 canonical runtime architecture:
 - **Finding:** Format-3 `.hmipkg` packages now execute canonical schema-v2 screens, layouts (`Column`, `Row`, `Box`, `Absolute`, `Grid`, `Scroll`, `Instance`, wrapping), live/simulated bindings, expressions, operator interactions, access control, themes, localization, and B5-07 assets directly inside the existing Compose Multiplatform runtime on JVM and Android API 26+ without code generation.
-- **Disposition:** The O-11 requirement is **retained, not removed**. Generated Kotlin export is not required for runtime execution of canonical projects, but remains an explicit owner-controlled requirement for static/offline/auditable Kotlin source export if desired. Any deferral or closure of O-11 requires explicit owner sign-off during REUSE-04 acceptance.
+- **Disposition:** The O-11 requirement is **retained, not removed**. Generated Kotlin export is not required for runtime execution of canonical projects, but remains an explicit owner-controlled requirement for static/offline/auditable Kotlin source export.
+- **Remaining O-11 Implementation Scope (if built rather than deferred):**
+  1. Deterministic Kotlin/Compose source emitter translating validated schema-v2 screens, layouts, themes, localization tables, verified B5-07 assets, expressions, write policies, and access rules into reviewable multiplatform Kotlin source.
+  2. Automated build verification and differential visual/behavioral parity suite (`<= 1.0 dp`, identical write/security refusals) comparing generated code against data-driven format-3 execution on JVM and Android.
+  3. Export packaging UI/CLI integration in `HMIStudio` preserving quarantine and commissioning gates.
+- **Roadmap Placement:** Tracked at the **REUSE-04** O-11 evaluation gate and paired with **RUST-05** criterion *"Evaluate REUSE-03/04 mapping and generated Kotlin/Compose separately"*. Before closing `REUSE-04`, the owner must either (a) authorize implementing generated Kotlin export prior to formal acceptance, or (b) record explicit owner deferral of static export implementation to a tracked follow-up milestone (independent of or alongside `REUSE-05`–`REUSE-06`).
 
-### Remaining Gaps Against REUSE-04 & RUST-05 Acceptance Criteria
-1. **Independent review & merge of Phase 3 PRs:** Both `kandyman991/hmiforge#60` and the paired `HMIStudio` Phase 3 draft PR are intentionally left open for comprehensive independent review prior to merge.
-2. **Manual Windows & Android acceptance (RUST-05):** Interactive operator validation on Windows desktop and an Android API 26+ device/emulator has not yet been signed off by the owner.
-3. **Bundled native communication engine binary on Android:** Six existing `EngineOnAndroidTest` / `LiveRuntimeOnAndroidTest` cases skip in the debug APK until the native engine binary is bundled and exercised against a live OPC UA / Modbus TCP / S7 test server.
-4. **Owner sign-off on O-11:** Formal owner disposition on whether generated Kotlin export is implemented before REUSE-04 closure or deferred to a follow-up milestone.
+### Remaining Prerequisites for REUSE-04 Acceptance & REUSE-05 Authorization
+1. **Final independent review & merge of Phase 3 PRs:** Complete review and merge of `kandyman991/HMIStudio#43` and `kandyman991/hmiforge#60` on verified green exact-head CI.
+2. **Owner manual acceptance sign-off (`RUST-05`):** Execute and sign off the Windows & Android Manual Acceptance Procedure below (Windows installer generation remains gated on explicit owner authorization).
+3. **Owner O-11 disposition:** Record formal owner approval either scheduling generated Kotlin export implementation before milestone closure or explicitly deferring it to a tracked follow-up milestone.
+4. **Milestone transition & `REUSE-05` preflight:** Transition `REUSE-04` to `accepted` only after (1)–(3) complete; only then release `RUST-05` / authorize `REUSE-05` (`RUST-07`, Deployment Modes A and B) after confirming deployment listener protocol, O-8, and signing decisions.
 
-### Manual Windows & Android Acceptance Procedure (RUST-05)
-1. **Build & sign on Windows (HMIStudio):** Open a canonical schema-v2 project containing a `LIVE` connection, writable Momentary/Maintained/Setpoint tags, a B5-07 PNG/SVG asset, `en`/`de` localization strings, and a `Grid`/`Scroll`/`Instance`/wrapped `Row` screen. Export a signed format-3 `.hmipkg` and record its `packageId` and SHA-256.
-2. **Admit & run on Windows/JVM and Android API 26+ runtime:** Pair the publisher public key in the runtime trust store, deploy the signed `.hmipkg`, and verify admission succeeds with matching `packageId` and zero validation errors.
-3. **Verify presentation & layouts:** Confirm dark/light theme colors, B5-07 image rendering, responsive layout parity across window/screen resizes, and live language switching (`en` <-> `de`).
-4. **Verify operator interactions & security:** Confirm screen navigation (`Main` -> `Detail` -> `Back`), verify writes are locked/refused when logged out, log in with an operator role, arm live control, and verify Momentary/Maintained/Setpoint confirmation prompts and write execution.
-5. **Verify fault & tamper fail-closed behavior:** Simulate connection loss and confirm stale/bad values show explicit degraded indicators (`---` / `?`); attempt to admit a package with a modified asset byte or untrusted signature and confirm immediate fail-closed refusal.
+### Executable Windows & Android Manual Acceptance Procedure (RUST-05)
+Each step marks what is already **Automated (Verified)** versus what requires **Owner Manual Check (Required)** prior to milestone closure:
+
+1. **Project Creation, Editing, Saving & Reopening**
+   - *Automated (Verified):* Schema v2 validation (`project-model` 104/104), workspace/designer command tests (`25/25`).
+   - *Owner Manual Check (Required — Windows HMIStudio):* Launch HMIStudio on Windows, create a new canonical schema-v2 project, add screens/components/tags/connections, save to disk, close and reopen the project, and confirm lossless restoration of screens, tags, write policies, themes, localization strings, and assets.
+2. **Nested & Responsive Layouts**
+   - *Automated (Verified):* Real headless Chromium DOM (`13/13` nodes) vs JVM & Android API 26/34 Compose parity (`<= 1.0 dp` delta) across `Column`, `Row(wrap)`, `Box`, `Absolute`, `Grid`, `Scroll`, and nested `Instance`.
+   - *Owner Manual Check (Required — Windows & Android):* Resize the Windows designer viewport and Windows desktop runtime window (e.g. `480x320`, `600x400`, `1280x720`), and rotate/inspect an Android API 26+ device/emulator; confirm zero unintended clipping, overlap, or misaligned `Grid`/`Scroll`/`Instance`/wrapped rows.
+3. **Runtime Package Generation & Signing**
+   - *Automated (Verified):* Rust `runtime-package` (`18/18`), 15/15 byte-identical Ed25519-signed `.hmipkg` fixtures, B5-07 asset & format-1/2 boundary checks.
+   - *Owner Manual Check (Required — Windows HMIStudio):* Export a signed format-3 `.hmipkg` containing a `LIVE` connection, Momentary/Maintained/Setpoint tags, B5-07 PNG/JPEG/SVG assets, and `en`/`de` strings; verify exported archive SHA-256 and `packageId` match the build summary and cannot overwrite or weaken quarantined legacy imports.
+4. **Runtime Installation & Project Admission**
+   - *Automated (Verified):* Cross-repository signed admission, sequence monotonicity, trusted-key verification, and tamper refusal on JVM and Android API 26/34.
+   - *Owner Manual Check (Required — Windows & Android):* Install the Windows runtime (only after explicit owner authorization for installer generation) and Android APK on target devices; pair/enroll the publisher public key in the runtime trust store, admit the signed format-3 `.hmipkg`, and confirm replay (stale sequence), corrupted asset bytes, and untrusted signatures are rejected fail-closed.
+5. **Simulation Without Production Approval**
+   - *Automated (Verified):* Isolated loopback driver execution & simulator commissioning guard (`commissioningAllowed` refused for simulator drivers in package JSON).
+   - *Owner Manual Check (Required — Windows & Android):* Load a `SIMULATED` / isolated `loopback` package on Windows desktop and Android runtimes without production commissioning credentials; verify operator screens run and simulate tag updates cleanly while physical field drivers remain blocked unless explicitly commissioned.
+6. **Industrial Communication Against Isolated Simulated Endpoints**
+   - *Automated (Verified):* Real native `hmi-engine` E2E tests against isolated loopback and OPC UA / S7 test servers on JVM and Android API 26/34 (`EngineOnAndroidTest`, `LiveRuntimeOnAndroidTest`).
+   - *Owner Manual Check (Required — Windows & Android):* Connect Windows and Android runtimes to an isolated local test server (OPC UA / Modbus TCP / S7 simulator — never live plant equipment), verify live tag polling, quality badges, and setpoint write round-trips reflected on the test server.
+7. **Operator Controls, Permissions & Write Confirmation**
+   - *Automated (Verified):* `click`/`press`/`release`/`longPress`, isolated `click` vs `press` handlers, popup event routing, navigation, viewer/logged-out write refusals, confirmation prompts, and exact `autoLogoutSeconds` expiry cancellation.
+   - *Owner Manual Check (Required — Windows & Android):* Exercise screen navigation (`Main` -> `Detail` -> `Back`) and popups; confirm writes are blocked when logged out or in viewer role; log in as operator, arm live control, test Momentary (`press`/`release`), Maintained, and Setpoint confirmation dialogs (confirming both Proceed and Cancel), and verify inactivity timeout disarms live control and cancels any open confirmation prompt.
+8. **Themes, Images & Localization**
+   - *Automated (Verified):* `BoundedRasterDecoder`, `SvgSanitizer`, light/dark theme tokens, Compose `ImageVector` gauges, and live `en`/`de` text/key resolution on JVM and Android.
+   - *Owner Manual Check (Required — Windows & Android):* Toggle light/dark theme (if configured), inspect crisp rendering of embedded PNG/JPEG/SVG graphics and graphical gauges, switch runtime locale (`en` <-> `de`), and confirm all bound labels and confirmation dialogs update immediately.
+9. **Failure Handling & Recovery**
+   - *Automated (Verified):* Connection drop & engine crash disarming, `Quality.BAD` `---` fail-closed display, div-by-zero expression handling, clean reconnect without restoring arming, and Device-Owner kiosk mode (`KioskOnAndroidTest` on API 26 & 34).
+   - *Owner Manual Check (Required — Windows & Android):* Stop the isolated test server during an armed session, verify immediate disarm, explicit degraded/bad indicators (`---`), and refusal of writes; restart the server, verify telemetry resumes while live arming stays safely off until re-armed; on Android verify kiosk pinning behavior on hardware/emulator.
 
 ### Independent Review Findings F01–F09 Resolution (2026-11-29)
 Integrated ChatGPT's corrective baselines (`HMIStudio` `c52b75df`, `HMIForge` `e57a3aa6`) and completed all nine independent review findings across `HMIStudio` PR #43 and private `kandyman991/hmiforge#60` (`68efe8248ef6036b92755d786d3821f4e7b60495`):

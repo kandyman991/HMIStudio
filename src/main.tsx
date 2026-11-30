@@ -88,8 +88,9 @@ function label(n: Node): string { return n.name ?? (typeof n.properties?.text ==
 function Tree({node,selected,select,depth=0}:{node:Node;selected:string|null;select:(id:string)=>void;depth?:number}) {
   return <><button className={"layer depth-"+Math.min(depth,5)+(selected===node.id?" active":"")} onClick={()=>select(node.id)}>{node.children?.length?"▾":"·"} {label(node)}</button>{node.children?.map(n=><Tree key={n.id} node={n} selected={selected} select={select} depth={depth+1}/>)}</>;
 }
-function Preview({node,selected,select,parent,resizable,mark,project}:{node:Node;selected:string|null;select:(id:string)=>void;parent?:Element;resizable:string|null;mark?:{id:string;zone:DropZone};project:V2Project}) {
+function Preview({node,selected,select,parent,resizable,mark,project,idPrefix="",depth=0}:{node:Node;selected:string|null;select:(id:string)=>void;parent?:Element;resizable:string|null;mark?:{id:string;zone:DropZone};project:V2Project;idPrefix?:string;depth?:number}) {
   const kind=node.element.kind??node.element.type, contract=contractFor(project,node.id), limits=previewLimit(node);
+  const fullId=idPrefix?`${idPrefix}/${node.id}`:node.id;
   const style=nodeStyle(node,parent);
   if(contract){const defaults=defaultLayout(contract.kind);if(!node.layout?.width||node.layout.width.mode==="auto")style.width=defaults.width?.mode==="fixed"?defaults.width.value:undefined;if(!node.layout?.height||node.layout.height.mode==="auto")style.height=defaults.height?.mode==="fixed"?defaults.height.value:undefined;}
 
@@ -98,8 +99,13 @@ function Preview({node,selected,select,parent,resizable,mark,project}:{node:Node
   if(emptyMin.minHeight!==undefined)style.minHeight=emptyMin.minHeight;
   // Selection chrome is an outline, never a participating child of the flow.
   const cls="preview-node"+(selected===node.id?" preview-selected":"");
-  const attrs={"data-node-id":node.id,"data-resizable":resizable===node.id?"true":undefined,"data-drop":mark?.id===node.id?mark.zone:undefined};
-  if(isFlow(node.element)||node.element.type==="absolute"||node.element.type==="box")return <div {...attrs} className={cls+" preview-flow"} tabIndex={-1} style={style} title={label(node)+(limits.length?" · "+limits.join("; "):"")} onClick={e=>{e.stopPropagation();select(node.id);}}>{node.children?.map(n=><Preview key={n.id} node={n} parent={node.element} selected={selected} select={select} resizable={resizable} mark={mark} project={project}/>)}</div>;
+  const attrs={"data-node-id":fullId,"data-resizable":resizable===node.id?"true":undefined,"data-drop":mark?.id===node.id?mark.zone:undefined};
+  if(node.element.type==="instance"){
+    const defs=(project as {components?:Array<{id:string;root:Node}>}).components??[];
+    const def=defs.find(d=>d.id===node.element.definition);
+    return <div {...attrs} className={cls+" preview-flow"} tabIndex={-1} style={style} title={label(node)} onClick={e=>{e.stopPropagation();select(node.id);}}>{def&&depth<16?<Preview node={def.root} parent={node.element} selected={selected} select={select} resizable={null} mark={mark} project={project} idPrefix={fullId} depth={depth+1}/>:<small>Missing component: {String(node.element.definition??"")}</small>}</div>;
+  }
+  if(isFlow(node.element)||node.element.type==="absolute"||node.element.type==="box"||node.element.type==="grid"||node.element.type==="scroll")return <div {...attrs} className={cls+" preview-flow"} tabIndex={-1} style={style} title={label(node)+(limits.length?" · "+limits.join("; "):"")} onClick={e=>{e.stopPropagation();select(node.id);}}>{node.children?.map(n=><Preview key={n.id} node={n} parent={node.element} selected={selected} select={select} resizable={resizable} mark={mark} project={project} idPrefix={idPrefix} depth={depth}/>)}</div>;
   if(contract)return <button {...attrs} type="button" className={cls+" preview-component v2-preview"} style={style} title={kindLabel[contract.kind]+" · static design preview; no runtime I/O"} onClick={e=>{e.stopPropagation();select(node.id);}}><ContractPreview contract={contract} project={project}/></button>;
   // Keep descendants reachable in unsupported layout containers. This is
   // an explicitly approximate engineering view, not inferred placement.

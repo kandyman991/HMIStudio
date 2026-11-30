@@ -156,10 +156,23 @@ fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn entry_limit(name: &[u8]) -> Result<usize, PackageError> {
+fn is_asset_path(name: &[u8]) -> bool {
+    let Some(id) = name.strip_prefix(b"assets/") else {
+        return false;
+    };
+    !id.is_empty()
+        && id != b"."
+        && !id.windows(2).any(|pair| pair == b"..")
+        && id
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(*b, b'-' | b'_' | b'.'))
+}
+
+fn entry_limit(name: &[u8], allow_canonical: bool) -> Result<usize, PackageError> {
     match name {
         b"project.json" => Ok(MAX_INPUT_BYTES),
         b"manifest.json" | b"runtime.json" | b"signature.json" => Ok(MAX_METADATA_BYTES),
+        _ if allow_canonical && is_asset_path(name) => Ok(crate::raster::MAX_RASTER_INPUT_BYTES),
         _ => Err(PackageError::UnexpectedEntry),
     }
 }
@@ -196,7 +209,7 @@ fn check_extra(extra: &[u8]) -> Result<(), PackageError> {
 
 /// Bound the directory before giving untrusted data to the ZIP library.
 /// Only the ordinary, single-disk end record with no archive comment is admitted.
-fn directory_bounds(bytes: &[u8]) -> Result<(usize, usize), PackageError> {
+fn directory_bounds(bytes: &[u8], allow_canonical: bool) -> Result<(usize, usize), PackageError> {
     if bytes.len() > MAX_PACKAGE_BYTES {
         return Err(PackageError::SizeLimit);
     }
@@ -214,7 +227,8 @@ fn directory_bounds(bytes: &[u8]) -> Result<(usize, usize), PackageError> {
     let count = usize::from(u16_at(bytes, end + 10)?);
     let central_size = u32_at(bytes, end + 12)? as usize;
     let central = u32_at(bytes, end + 16)? as usize;
-    if !(3..=4).contains(&count)
+    let max_entries = if allow_canonical { 32 } else { 4 };
+    if !(3..=max_entries).contains(&count)
         || usize::from(u16_at(bytes, end + 8)?) != count
         || central_size > MAX_CENTRAL_BYTES
         || central.checked_add(central_size) != Some(end)
@@ -225,6 +239,7 @@ fn directory_bounds(bytes: &[u8]) -> Result<(usize, usize), PackageError> {
     // Reject encryption, unsupported methods/flags, split disks and ZIP64 sizes.
     let mut at = central;
     let mut names = BTreeSet::new();
+    let mut total_uncompressed = 0usize;
     for _ in 0..count {
         if at.checked_add(46).is_none_or(|n| n > end) || u32_at(bytes, at)? != 0x0201_4b50 {
             return Err(PackageError::InvalidArchive);
@@ -250,7 +265,13 @@ fn directory_bounds(bytes: &[u8]) -> Result<(usize, usize), PackageError> {
             return Err(PackageError::InvalidArchive);
         }
         let name = &bytes[at + 46..at + 46 + name_len];
-        if size > entry_limit(name)? {
+        if size > entry_limit(name, allow_canonical)? {
+            return Err(PackageError::SizeLimit);
+        }
+        total_uncompressed = total_uncompressed
+            .checked_add(size)
+            .ok_or(PackageError::SizeLimit)?;
+        if allow_canonical && total_uncompressed > MAX_PACKAGE_BYTES {
             return Err(PackageError::SizeLimit);
         }
         if !names.insert(name) {
@@ -293,8 +314,8 @@ fn directory_bounds(bytes: &[u8]) -> Result<(usize, usize), PackageError> {
     Ok((central, count))
 }
 
-fn unpack(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, PackageError> {
-    let (central, count) = directory_bounds(bytes)?;
+fn unpack(bytes: &[u8], allow_canonical: bool) -> Result<BTreeMap<String, Vec<u8>>, PackageError> {
+    let (central, count) = directory_bounds(bytes, allow_canonical)?;
     let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| PackageError::InvalidArchive)?;
     if zip.len() != count
         || zip.offset() != 0
@@ -315,7 +336,7 @@ fn unpack(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, PackageError> {
             .name()
             .map_err(|_| PackageError::UnexpectedEntry)?
             .into_owned();
-        let limit = entry_limit(file.name_raw())?;
+        let limit = entry_limit(file.name_raw(), allow_canonical)?;
         if name.as_bytes() != file.name_raw()
             || !file.is_file()
             || file.encrypted()
@@ -648,18 +669,38 @@ fn verify_project(
 /// Decode the transport and retain the exact portable project bytes. This
 /// accepts neither executable runtime configuration nor publisher authority.
 pub fn decode_runtime_package(bytes: &[u8]) -> Result<DecodedRuntimePackage, PackageError> {
-    let mut entries = unpack(bytes)?;
+    decode_transport(bytes, false)
+}
+
+/// Bounded transport verification for signed-package consumers. Unlike the
+/// legacy import entry point, this accepts canonical format 3, including
+/// manifest-listed assets. It does not authenticate the publisher or expose
+/// asset bytes for rendering.
+pub fn decode_runtime_package_for_verification(
+    bytes: &[u8],
+) -> Result<DecodedRuntimePackage, PackageError> {
+    decode_transport(bytes, true)
+}
+
+fn decode_transport(
+    bytes: &[u8],
+    allow_canonical: bool,
+) -> Result<DecodedRuntimePackage, PackageError> {
+    let mut entries = unpack(bytes, allow_canonical)?;
     let manifest_bytes = entries
         .remove(MANIFEST)
         .ok_or(PackageError::InvalidManifest)?;
     let mut manifest: Manifest = parse(&manifest_bytes, PackageError::InvalidManifest)?;
-    if !matches!(manifest.format, 1 | 2) {
+    let canonical = allow_canonical && manifest.format == 3;
+    if !canonical && !matches!(manifest.format, 1 | 2) {
         return Err(PackageError::UnsupportedFormat);
     }
-    if !matches!(manifest.schema_version, 1..=10)
+    if (canonical && manifest.schema_version != 2)
+        || (!canonical && !matches!(manifest.schema_version, 1..=10))
         || manifest.version.trim().is_empty()
         || manifest.version.encode_utf16().count() > 40
-        || manifest.files.len() != 2
+        || (canonical && !(2..=30).contains(&manifest.files.len()))
+        || (!canonical && manifest.files.len() != 2)
     {
         return Err(PackageError::InvalidManifest);
     }
@@ -688,7 +729,9 @@ pub fn decode_runtime_package(bytes: &[u8]) -> Result<DecodedRuntimePackage, Pac
     };
     let mut seen = BTreeSet::new();
     for file in &manifest.files {
-        if !matches!(file.path.as_str(), PROJECT | RUNTIME) || !seen.insert(file.path.as_str()) {
+        let permitted = matches!(file.path.as_str(), PROJECT | RUNTIME)
+            || (canonical && is_asset_path(file.path.as_bytes()));
+        if !permitted || !seen.insert(file.path.as_str()) {
             return Err(PackageError::InvalidManifest);
         }
         let content = entries
@@ -697,6 +740,9 @@ pub fn decode_runtime_package(bytes: &[u8]) -> Result<DecodedRuntimePackage, Pac
         if content.len() != file.size_bytes as usize || digest(content) != file.sha256 {
             return Err(PackageError::InvalidContents);
         }
+    }
+    if !seen.contains(PROJECT) || !seen.contains(RUNTIME) || seen.len() != entries.len() {
+        return Err(PackageError::InvalidContents);
     }
     if package_identity(&mut manifest)? != manifest.package_id {
         return Err(PackageError::InvalidContents);
@@ -707,11 +753,43 @@ pub fn decode_runtime_package(bytes: &[u8]) -> Result<DecodedRuntimePackage, Pac
     let settings = entries
         .remove(RUNTIME)
         .ok_or(PackageError::InvalidContents)?;
-    if !entries.is_empty() {
-        return Err(PackageError::UnexpectedEntry);
-    }
     let settings = parse(&settings, PackageError::InvalidSettings)?;
-    verify_project(&project, &manifest, &settings)?;
+    if canonical {
+        let source: Value = parse(&project, PackageError::InvalidProject)?;
+        if source["format"].as_str() != Some("hmi-studio.project")
+            || source["schemaVersion"].as_u64() != Some(2)
+            || source["metadata"]["name"].as_str() != Some(manifest.project_name.as_str())
+            || source["navigation"]["startScreen"].as_str() != manifest.startup_screen.as_deref()
+            || manifest.startup_screen.is_none()
+        {
+            return Err(PackageError::InvalidProject);
+        }
+        let mut resource_paths = BTreeSet::new();
+        if let Some(resources) = source.get("resources") {
+            let resources = resources.as_array().ok_or(PackageError::InvalidProject)?;
+            for resource in resources {
+                let id = resource["id"]
+                    .as_str()
+                    .ok_or(PackageError::InvalidProject)?;
+                let path = format!("assets/{id}");
+                let bytes = entries.get(&path).ok_or(PackageError::InvalidContents)?;
+                if !is_asset_path(path.as_bytes())
+                    || !resource_paths.insert(path)
+                    || resource["sha256"].as_str() != Some(digest(bytes).as_str())
+                {
+                    return Err(PackageError::InvalidContents);
+                }
+            }
+        }
+        if resource_paths.len() != entries.len() {
+            return Err(PackageError::UnexpectedEntry);
+        }
+    } else {
+        if !entries.is_empty() {
+            return Err(PackageError::UnexpectedEntry);
+        }
+        verify_project(&project, &manifest, &settings)?;
+    }
     Ok(DecodedRuntimePackage {
         project,
         package_id: manifest.package_id,

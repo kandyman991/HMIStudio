@@ -20,7 +20,8 @@ test("flow arrangement, padding, constraints, wrap and weight are mapped",()=>{
 test("visibility and unsupported features are explicit",()=>{
   assert.equal(nodeStyle({element:{type:"row"},layout:{visibility:"collapsed"}}).display,"none");
   const hidden=nodeStyle({element:{type:"component"},layout:{visibility:"hidden"}});assert.equal(hidden.visibility,"hidden");assert.equal(hidden.pointerEvents,"none");
-  assert.equal(previewLimit({element:{type:"grid"},responsive:[{}],bindings:[{}]}).length,3);
+  assert.equal(previewLimit({element:{type:"grid"},responsive:[{}],bindings:[{}]}).length,2);
+  assert.equal(previewLimit({element:{type:"unknownContainer"}}).length,1);
   assert.equal(previewLimit({element:{type:"component",kind:"text"}}).length,0);
   assert.equal(previewLimit({element:{type:"component",kind:"slider"}}).length,1);
 });
@@ -118,7 +119,53 @@ test("computePreviewBounds resolves nested Column/Row/Box/Absolute, visibility, 
   assert.equal(ab["n-a"].x,165);assert.equal(ab["n-a"].y,125);
   assert.equal(ab["n-ov"].clippedWidth,60);assert.equal(ab["n-ov"].clippedHeight,30);
 
-  assert.throws(()=>computePreviewBounds({id:"bad",element:{type:"grid"}},800,480),/Unsupported element type/);
-  assert.throws(()=>computePreviewBounds({id:"bad",element:{type:"row",wrap:true}},800,480),/Wrapped flow/);
+  assert.throws(()=>computePreviewBounds({id:"bad",element:{type:"unknown"}},800,480),/Unsupported element type/);
+  assert.throws(()=>computePreviewBounds({id:"bad",element:{type:"instance",definition:"missing"}},800,480),/Unknown component definition/);
   assert.throws(()=>computePreviewBounds(nested,0,480),/Viewport dimensions/);
+});
+
+test("computePreviewBounds resolves Grid, Scroll, Instance and wrapped Row/Column (Phase 3D)",()=>{
+  const defs=[{
+    id:"def-card",
+    root:{
+      id:"n-def-root",element:{type:"column",spacing:4},layout:{width:{mode:"fill"},height:{mode:"fill"}},
+      children:[{id:"n-def-lbl",element:{type:"component",kind:"text"},layout:{width:{mode:"fill"},height:{mode:"fixed",value:24}}}]
+    }
+  }];
+  const full={
+    id:"n-root",element:{type:"column",spacing:12},layout:{width:{mode:"fixed",value:800},height:{mode:"fixed",value:480},padding:{top:16,end:16,bottom:16,start:16}},
+    children:[
+      {
+        id:"n-grid",element:{type:"grid",columns:[{mode:"fixed",value:160},{mode:"fraction",weight:1}],rows:[{mode:"fixed",value:60},{mode:"fraction",weight:1}],columnGap:10,rowGap:8},
+        layout:{width:{mode:"fill"},height:{mode:"fixed",value:160}},
+        children:[
+          {id:"n-ga",element:{type:"component",kind:"rectangle"},layout:{width:{mode:"fill"},height:{mode:"fill"},gridCell:{column:0,row:0}}},
+          {id:"n-gb",element:{type:"component",kind:"rectangle"},layout:{width:{mode:"fill"},height:{mode:"fill"},gridCell:{column:1,row:0}}},
+          {id:"n-gc",element:{type:"instance",definition:"def-card"},layout:{width:{mode:"fill"},height:{mode:"fill"},gridCell:{column:0,row:1,columnSpan:2}}}
+        ]
+      },
+      {
+        id:"n-wrap",element:{type:"row",spacing:8,wrap:true},layout:{width:{mode:"fixed",value:360},height:{mode:"fixed",value:80}},
+        children:[
+          {id:"n-w0",element:{type:"component",kind:"rectangle"},layout:{width:{mode:"fixed",value:160},height:{mode:"fixed",value:32}}},
+          {id:"n-w1",element:{type:"component",kind:"rectangle"},layout:{width:{mode:"fixed",value:160},height:{mode:"fixed",value:32}}},
+          {id:"n-w2",element:{type:"component",kind:"rectangle"},layout:{width:{mode:"fixed",value:160},height:{mode:"fixed",value:32}}}
+        ]
+      },
+      {
+        id:"n-scroll",element:{type:"scroll",direction:"vertical"},layout:{width:{mode:"fixed",value:360},height:{mode:"fixed",value:100},clip:true},
+        children:[
+          {id:"n-sc",element:{type:"component",kind:"rectangle"},layout:{width:{mode:"fill"},height:{mode:"fixed",value:200}}}
+        ]
+      }
+    ]
+  };
+  const boxes=Object.fromEntries(computePreviewBounds(full,800,480,defs).map(b=>[b.id,b]));
+  assert.equal(boxes["n-ga"].width,160);assert.equal(boxes["n-ga"].height,60);
+  assert.equal(boxes["n-gb"].x,16+160+10);assert.equal(boxes["n-gb"].width,768-160-10);
+  assert.equal(boxes["n-gc"].y,16+60+8);assert.equal(boxes["n-gc"].width,768);assert.equal(boxes["n-gc"].height,92);
+  assert.equal(boxes["n-gc/n-def-root"].width,768);assert.equal(boxes["n-gc/n-def-lbl"].height,24);
+  assert.equal(boxes["n-w0"].x,16);assert.equal(boxes["n-w1"].x,16+168);
+  assert.equal(boxes["n-w2"].x,16);assert.equal(boxes["n-w2"].y,boxes["n-wrap"].y+40);
+  assert.equal(boxes["n-sc"].height,200);assert.equal(boxes["n-sc"].clippedHeight,100);
 });

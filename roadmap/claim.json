@@ -9,7 +9,8 @@
     "crates/project-model/Cargo.lock",
     "crates/runtime-package/Cargo.lock",
     "crates/tag-engine/Cargo.lock",
+    "docs/reuse/REUSE_02B_DEPENDENCY_INVENTORY.json",
     "src-tauri/Cargo.lock"
   ],
-  "observedAt": "2026-12-11T08:36:08Z"
+  "observedAt": "2026-12-11T08:47:10Z"
 }

@@ -4,11 +4,14 @@
   "branch": "feat/reuse-04-p2-runtime-semantics",
   "scope": [
     "crates/legacy-import/src/package.rs",
-    "crates/runtime-package/",
+    "crates/runtime-package/examples/emit_interop_fixtures.rs",
+    "crates/runtime-package/src/lib.rs",
+    "crates/runtime-package/src/package.rs",
+    "crates/runtime-package/tests/format3.rs",
     "docs/RUNTIME_PACKAGES.md",
     "src/layout-preview.ts",
     "src/main.tsx",
     "tests/"
   ],
-  "observedAt": "2026-11-29T21:17:54Z"
+  "observedAt": "2026-12-11T08:36:08Z"
 }

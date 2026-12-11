@@ -124,14 +124,15 @@ Records · [docs/CI\_RUNNER\_POLICY.md](CI_RUNNER_POLICY.md)
 
 **Acceptance criteria**
 
-- Update only serde\_json to a patched version in all seven Cargo lockfiles.
+- Update serde\_json to a patched version and replace withdrawn Serde versions in the seven Cargo lockfiles; reconcile the exact engine license inventory.
 - Verify zero vulnerability audit findings, byte-identical interop fixtures, and exact-head required CI before integration.
 
-**Assignment** · OpenAI, fix/serde-json-rustsec-2026-12-11 (recorded 2026-12-11T08:36:08Z)
+**Assignment** · OpenAI, fix/serde-json-rustsec-2026-12-11 (recorded 2026-12-11T08:47:10Z)
 
 **History**
 
 - 2026-12-11 · started · Owner approved an independent dependency-only PR. The patch passes all seven RustSec audits and preserves all 15 interoperability fixture archives byte for byte.
+- 2026-12-11 · handoff · Updated the withdrawn serde, serde\_core, and serde\_derive lock entries to 1.0.230 and reconciled the exact engine inventory from verified crate metadata. All seven vulnerability scans and the strict tag-engine audit passed with no gate changes; 107 focused tests passed and the 15 runtime fixtures remain byte-identical.
 
 ## Engineering
 

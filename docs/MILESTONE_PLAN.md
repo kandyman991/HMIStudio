@@ -14,6 +14,7 @@ Open the [local dashboard](../roadmap/dashboard.html) from your checkout. See th
 | [CI-02](#ci-02) Change-aware CI | Developer workflow | Merged | — |
 | [DEV-01](#dev-01) Living development roadmap | Developer workflow | Accepted | — |
 | [DEV-02](#dev-02) Roadmap reconciliation regression fix | Developer workflow | Merged | [DEV-01](#dev-01) (accepted) |
+| [DEV-03](#dev-03) Patch serde\_json security advisories | Developer workflow | In progress | — |
 | [REUSE-01](#reuse-01) Inventory and compatibility audit | Reuse | Merged | — |
 | [REUSE-02](#reuse-02) Engine bridge and delivery | Reuse | In progress | [REUSE-01](#reuse-01) (merged), [RUST-06A](#rust-06a) (merged) |
 | [REUSE-02A](#reuse-02a) Pinned engine preflight | Reuse | Merged | [REUSE-01](#reuse-01) (merged) |
@@ -115,6 +116,22 @@ Records · [docs/CI\_RUNNER\_POLICY.md](CI_RUNNER_POLICY.md)
 - 2026-11-25 · handoff · Replaced mutable milestone fixtures with synthetic proposal and merge evidence, isolated fixture validation from live claims, added explicit reservation regression and reconciled verified PR #20. · [CHAT\_HANDOFF.md](../CHAT_HANDOFF.md)
 - 2026-11-25 · completion proposed · Draft PR #28 opened after all local roadmap regressions passed. Verify final-head hosted CI and independent review before integration. · [CHAT\_HANDOFF.md](../CHAT_HANDOFF.md)
 - 2026-11-25 · merged · GitHub verified designated completion PR #28 merged at 8cf75d3f710e with successful recorded exact-head workflows. Acceptance remains separate.
+
+<a id="dev-03"></a>
+### DEV-03 — Patch serde\_json security advisories
+
+**In progress** · Resolve three RustSec advisories in the existing locked serde\_json version without modifying application behavior or waiving audits.
+
+**Acceptance criteria**
+
+- Update only serde\_json to a patched version in all seven Cargo lockfiles.
+- Verify zero vulnerability audit findings, byte-identical interop fixtures, and exact-head required CI before integration.
+
+**Assignment** · OpenAI, fix/serde-json-rustsec-2026-12-11 (recorded 2026-12-11T08:36:08Z)
+
+**History**
+
+- 2026-12-11 · started · Owner approved an independent dependency-only PR. The patch passes all seven RustSec audits and preserves all 15 interoperability fixture archives byte for byte.
 
 ## Engineering
 

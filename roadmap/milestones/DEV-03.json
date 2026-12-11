@@ -1,0 +1,34 @@
+{
+  "id": "DEV-03",
+  "title": "Patch serde_json security advisories",
+  "track": "Developer workflow",
+  "phase": "in_progress",
+  "counts": false,
+  "summary": "Resolve three RustSec advisories in the existing locked serde_json version without modifying application behavior or waiving audits.",
+  "criteria": [
+    "Update only serde_json to a patched version in all seven Cargo lockfiles.",
+    "Verify zero vulnerability audit findings, byte-identical interop fixtures, and exact-head required CI before integration."
+  ],
+  "assignment": {
+    "owner": "OpenAI",
+    "branch": "fix/serde-json-rustsec-2026-12-11",
+    "scope": [
+      "crates/engineering-core/Cargo.lock",
+      "crates/hmi-engine/Cargo.lock",
+      "crates/legacy-import/Cargo.lock",
+      "crates/project-model/Cargo.lock",
+      "crates/runtime-package/Cargo.lock",
+      "crates/tag-engine/Cargo.lock",
+      "src-tauri/Cargo.lock"
+    ],
+    "observedAt": "2026-12-11T08:36:08Z"
+  },
+  "history": [
+    {
+      "date": "2026-12-11",
+      "type": "started",
+      "summary": "Owner approved an independent dependency-only PR. The patch passes all seven RustSec audits and preserves all 15 interoperability fixture archives byte for byte."
+    }
+  ],
+  "dependencies": []
+}

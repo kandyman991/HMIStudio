@@ -20,10 +20,13 @@
   "assignment": {
     "owner": "Antigravity",
     "branch": "feat/reuse-04-p2-runtime-semantics",
-    "observedAt": "2026-11-29T18:27:57Z",
+    "observedAt": "2026-12-11T08:36:08Z",
     "scope": [
       "crates/legacy-import/src/package.rs",
-      "crates/runtime-package/",
+      "crates/runtime-package/examples/emit_interop_fixtures.rs",
+      "crates/runtime-package/src/lib.rs",
+      "crates/runtime-package/src/package.rs",
+      "crates/runtime-package/tests/format3.rs",
       "docs/RUNTIME_PACKAGES.md",
       "src/layout-preview.ts",
       "src/main.tsx",
@@ -144,6 +147,11 @@
       "type": "handoff",
       "summary": "Independent Phase 3 review corrected the editable-instance selection and layout preview behavior. The format-3 writer is a library; desktop export remains a manual acceptance prerequisite, not a feature already available in the Windows editor. REUSE-04 and RUST-05 acceptance and the O-11 owner decision remain open.",
       "record": "docs/RUNTIME_PACKAGES.md"
+    },
+    {
+      "date": "2026-12-11",
+      "type": "handoff",
+      "summary": "Owner approved a separate security dependency fix. The Phase 3 reservation now lists its changed runtime-package paths explicitly so unchanged lockfiles can be updated independently. Engineering and acceptance gates are unchanged."
     }
   ]
 }

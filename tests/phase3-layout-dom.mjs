@@ -144,6 +144,18 @@ async function measureFixture(chromiumBin, url, fixturePath, expectedSha256, wai
       await new Promise((r) => setTimeout(r, 100));
     }
 
+    const selection = await cdp.send("Runtime.evaluate", {
+      expression: `(async () => {
+        const expanded = document.querySelector('.artboard [data-node-id="n-grid-span/n-def-lbl"]');
+        if (!expanded) return null;
+        expanded.click();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return document.querySelector('.artboard .preview-selected')?.dataset.nodeId ?? null;
+      })()`,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    assert.equal(selection.result.value, "n-grid-span", "an expanded definition selects its editable instance");
     const evalRes = await cdp.send("Runtime.evaluate", {
       expression: `(() => {
         const art = document.querySelector('.artboard');

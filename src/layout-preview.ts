@@ -52,7 +52,7 @@ export function nodeStyle(n:PreviewNode,parent?:Element):CSSProperties{
   }
   if(parent?.type==="box"){st.gridArea="1 / 1";}
   if(e.type==="grid"){
-    const trackCss=(t:Track)=>t.mode==="fixed"&&number(t.value)?`${t.value}px`:t.mode==="fraction"?`${positive(t.weight)?t.weight:1}fr`:"auto";
+    const trackCss=(t:Track)=>t.mode==="fixed"&&number(t.value)?`${t.value}px`:t.mode==="fraction"?`minmax(0, ${positive(t.weight)?t.weight:1}fr)`:"max-content";
     st.display="grid";
     st.gridTemplateColumns=(e.columns??[]).map(trackCss).join(" ")||"minmax(0, 1fr)";
     st.gridTemplateRows=(e.rows??[]).map(trackCss).join(" ")||"auto";
@@ -130,21 +130,23 @@ const boxAlignOffset=(align:string|undefined,innerW:number,innerH:number,childW:
   const y=a.startsWith("center")?(innerH-childH)/2:a.startsWith("bottom")?innerH-childH:0;
   return [x,y];
 };
-const resolveTracks=(tracks:Track[],avail:number,gap:number):number[]=>{
+// The deterministic preview can use explicit child sizes, but cannot
+// measure rendered text and other intrinsic content; the editor DOM does.
+const resolveTracks=(tracks:Track[],avail:number,gap:number,cells:{start:number;span:number;size:number}[]):number[]=>{
   if(tracks.length===0)return [avail];
-  const totalGap=tracks.length>1?gap*(tracks.length-1):0;
-  let fixedSum=0,totalWeight=0;
-  for(const t of tracks){
-    if(t.mode==="fixed"&&number(t.value))fixedSum+=t.value;
-    else if(t.mode==="fraction")totalWeight+=positive(t.weight)?t.weight:1;
-    else totalWeight+=1;
+  const sizes=tracks.map(t=>t.mode==="fixed"&&number(t.value)?t.value:0);
+  for(const {start,span,size} of [...cells].sort((a,b)=>a.span-b.span)){
+    const indexes=Array.from({length:span},(_,i)=>start+i);
+    const autos=indexes.filter(i=>tracks[i]?.mode==="auto");
+    if(!autos.length||indexes.some(i=>tracks[i]?.mode==="fraction"))continue;
+    const occupied=indexes.reduce((sum,i)=>sum+(sizes[i]??0),0)+gap*(span-1);
+    const increase=Math.max(0,Math.min(size,avail)-occupied)/autos.length;
+    for(const i of autos)sizes[i]+=increase;
   }
-  const rem=Math.max(0,avail-fixedSum-totalGap);
-  return tracks.map(t=>{
-    if(t.mode==="fixed"&&number(t.value))return t.value;
-    const w=t.mode==="fraction"?(positive(t.weight)?t.weight:1):1;
-    return totalWeight>0?rem*(w/totalWeight):0;
-  });
+  const weights=tracks.map(t=>t.mode==="fraction"?(positive(t.weight)?t.weight:1):0);
+  const weight=weights.reduce((a,b)=>a+b,0);
+  const rem=Math.max(0,avail-gap*(tracks.length-1)-sizes.reduce((a,b)=>a+b,0));
+  return sizes.map((size,i)=>weights[i]>0?rem*weights[i]/weight:size);
 };
 export function computePreviewBounds(root:PreviewNode,viewportWidth:number,viewportHeight:number,components:ComponentDefinition[]=[]):BoxBounds[]{
   if(!positive(viewportWidth)||!positive(viewportHeight))throw new Error("Viewport dimensions must be positive");
@@ -180,19 +182,31 @@ export function computePreviewBounds(root:PreviewNode,viewportWidth:number,viewp
     }
     if(e.type==="grid"){
       const colGap=number(e.columnGap)?e.columnGap:0,rowGap=number(e.rowGap)?e.rowGap:0;
-      const cols=resolveTracks(e.columns??[],innerW,colGap);
-      const rows=resolveTracks(e.rows??[],innerH,rowGap);
+      const ncol=Math.max(1,e.columns?.length??0),nrow=Math.max(1,e.rows?.length??0);
+      const placements=active.map((child,idx)=>{
+        const cell=child.layout?.gridCell??{column:idx%ncol,row:Math.floor(idx/ncol)};
+        const column=Math.max(0,Math.min(ncol-1,Math.floor(cell.column)));
+        const row=Math.max(0,Math.min(nrow-1,Math.floor(cell.row)));
+        return {column,row,columnSpan:Math.max(1,Math.min(ncol-column,Math.floor(cell.columnSpan??1))),
+          rowSpan:Math.max(1,Math.min(nrow-row,Math.floor(cell.rowSpan??1)))};
+      });
+      const intrinsic=(l:Layout,axis:"width"|"height")=>{
+        const size=l[axis],min=axis==="width"?l.minWidth:l.minHeight,max=axis==="width"?l.maxWidth:l.maxHeight;
+        return resolveSize(size?.mode==="fixed"?size:undefined,0,min,max,0);
+      };
+      const cols=resolveTracks(e.columns??[],innerW,colGap,placements.map((p,i)=>({
+        start:p.column,span:p.columnSpan,size:intrinsic(active[i].layout??{},"width")
+      })));
+      const rows=resolveTracks(e.rows??[],innerH,rowGap,placements.map((p,i)=>({
+        start:p.row,span:p.rowSpan,size:intrinsic(active[i].layout??{},"height")
+      })));
       const colOffsets:number[]=[];
       let ox=0;for(const cwTrack of cols){colOffsets.push(ox);ox+=cwTrack+colGap;}
       const rowOffsets:number[]=[];
       let oy=0;for(const rhTrack of rows){rowOffsets.push(oy);oy+=rhTrack+rowGap;}
       active.forEach((child,idx)=>{
         const cl=child.layout??{};
-        const cell=cl.gridCell??{column:idx%cols.length,row:Math.floor(idx/cols.length),columnSpan:1,rowSpan:1};
-        const c0=Math.max(0,Math.min(cols.length-1,Math.floor(cell.column)));
-        const r0=Math.max(0,Math.min(rows.length-1,Math.floor(cell.row)));
-        const cs=Math.max(1,Math.min(cols.length-c0,Math.floor(cell.columnSpan??1)));
-        const rs=Math.max(1,Math.min(rows.length-r0,Math.floor(cell.rowSpan??1)));
+        const {column:c0,row:r0,columnSpan:cs,rowSpan:rs}=placements[idx];
         let cellW=0;for(let k=0;k<cs;k++)cellW+=cols[c0+k]+(k>0?colGap:0);
         let cellH=0;for(let k=0;k<rs;k++)cellH+=rows[r0+k]+(k>0?rowGap:0);
         const childW=resolveSize(cl.width,cellW,cl.minWidth,cl.maxWidth,cellW);
@@ -244,20 +258,36 @@ export function computePreviewBounds(root:PreviewNode,viewportWidth:number,viewp
       const arr=e.arrangement??"start";
       const gap=arr.startsWith("space")?0:number(e.spacing)?e.spacing:0;
       if(e.wrap){
-        let mainCur=0,crossCur=0,lineCross=0;
+        const lines:{idx:number;main:number;cross:number}[][]=[];
+        let used=0;
         active.forEach((child,idx)=>{
           const cl=child.layout??{};
           const cm=isRow?resolveSize(cl.width,mainAvail,cl.minWidth,cl.maxWidth,0):resolveSize(cl.height,mainAvail,cl.minHeight,cl.maxHeight,0);
           const cc=isRow?resolveSize(cl.height,crossAvail,cl.minHeight,cl.maxHeight,0):resolveSize(cl.width,crossAvail,cl.minWidth,cl.maxWidth,0);
-          if(mainCur>0&&mainCur+cm>mainAvail+0.001){
-            mainCur=0;crossCur+=lineCross+gap;lineCross=0;
+          if(!lines.length||(lines.at(-1)!.length>0&&used+gap+cm>mainAvail+0.001)){
+            lines.push([]);used=0;
           }
-          const cx=isRow?innerX+mainCur:innerX+crossCur;
-          const cy=isRow?innerY+crossCur:innerY+mainCur;
-          walk(child,cx,cy,isRow?cm:cc,isRow?cc:cm,nextClip,id,idx,idPrefix,depth);
-          mainCur+=cm+gap;
-          if(cc>lineCross)lineCross=cc;
+          const line=lines.at(-1)!;
+          used+=cm+(line.length?gap:0);
+          line.push({idx,main:cm,cross:cc});
         });
+        let crossCur=0;
+        for(const line of lines){
+          const n=line.length;
+          const lineCross=Math.max(...line.map(c=>c.cross));
+          const free=Math.max(0,mainAvail-line.reduce((sum,c)=>sum+c.main,0)-gap*(n-1));
+          let cursor=arr==="center"?free/2:arr==="end"?free:arr==="spaceAround"?free/(2*n):arr==="spaceEvenly"?free/(n+1):0;
+          const step=arr==="spaceBetween"&&n>1?free/(n-1):arr==="spaceAround"?free/n:arr==="spaceEvenly"?free/(n+1):gap;
+          for(const {idx,main,cross} of line){
+            const align=active[idx].layout?.crossAlign??e.alignment??"start";
+            const offset=align==="center"?(lineCross-cross)/2:align==="end"?lineCross-cross:0;
+            const x=isRow?innerX+cursor:innerX+crossCur+offset;
+            const y=isRow?innerY+crossCur+offset:innerY+cursor;
+            walk(active[idx],x,y,isRow?main:cross,isRow?cross:main,nextClip,id,idx,idPrefix,depth);
+            cursor+=main+step;
+          }
+          crossCur+=lineCross+gap;
+        }
         return;
       }
       const totalGap=active.length>1?gap*(active.length-1):0;

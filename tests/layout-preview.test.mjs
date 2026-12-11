@@ -169,3 +169,23 @@ test("computePreviewBounds resolves Grid, Scroll, Instance and wrapped Row/Colum
   assert.equal(boxes["n-w2"].x,16);assert.equal(boxes["n-w2"].y,boxes["n-wrap"].y+40);
   assert.equal(boxes["n-sc"].height,200);assert.equal(boxes["n-sc"].clippedHeight,100);
 });
+
+test("an auto grid track consumes its explicit child size, not a fraction",()=>{
+  const fixed=value=>({mode:"fixed",value});
+  const grid={id:"grid",element:{type:"grid",columns:[{mode:"auto"},{mode:"fraction",weight:1}],rows:[fixed(30)],columnGap:6},
+    children:[{id:"a",element:{type:"component"},layout:{width:fixed(24),height:fixed(10),gridCell:{column:0,row:0}}},
+      {id:"b",element:{type:"component"},layout:{width:{mode:"fill"},height:fixed(10),gridCell:{column:1,row:0}}}]};
+  const b=computePreviewBounds(grid,120,30).find(n=>n.id==="b");
+  assert.equal(b.x,30);
+  assert.equal(b.width,90);
+  assert.equal(nodeStyle(grid).gridTemplateColumns,"max-content minmax(0, 1fr)");
+});
+
+test("wrapped rows arrange each line and honor a child's cross alignment",()=>{
+  const fixed=value=>({mode:"fixed",value});
+  const node=(id,w,h,crossAlign)=>({id,element:{type:"component"},layout:{width:fixed(w),height:fixed(h),crossAlign}});
+  const root={id:"wrap",element:{type:"row",wrap:true,arrangement:"center",alignment:"end",spacing:5},
+    children:[node("a",30,10),node("b",30,20),node("c",60,10,"start")]};
+  const b=Object.fromEntries(computePreviewBounds(root,90,60).map(x=>[x.id,x]));
+  assert.deepEqual([b.a.x,b.a.y,b.b.x,b.b.y,b.c.x,b.c.y],[12.5,10,47.5,0,15,25]);
+});

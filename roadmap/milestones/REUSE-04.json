@@ -138,6 +138,12 @@
       "type": "handoff",
       "summary": "Completed REUSE-04 P2 Phase 3 final validation and closure preparation across HMIStudio PR #43 and paired runtime PR #60: fixed confirmed F06/F07 runtime edge cases (popup canonical routing, duplicate event refusal, click/press isolation, parameter-bound button/indicator captions), resolved and executed all 6 previously skipped Android tests (0 skipped on both hmistudio-api-26 and hmistudio-api-34: 20/20 + 1/1 device-owner kiosk PASS each), and verified cumulative checks (Rust 473 passed + 0 audit vulnerabilities across 5 HMIStudio lockfiles; frontend 25/25 + real Chromium DOM 13/13; 15/15 byte-identical fixtures; paired runtime JVM/desktop 516/516 + native engine 37/37). Reconciled docs/RUNTIME_PACKAGES.md, CHAT_HANDOFF.md, O-11 retained scope & roadmap placement, 9-area executable Windows/Android manual acceptance procedure, and closure prerequisites; REUSE-04 remains in_progress with RUST-05 reserved.",
       "record": "docs/RUNTIME_PACKAGES.md"
+    },
+    {
+      "date": "2026-12-11",
+      "type": "handoff",
+      "summary": "Independent Phase 3 review corrected the editable-instance selection and layout preview behavior. The format-3 writer is a library; desktop export remains a manual acceptance prerequisite, not a feature already available in the Windows editor. REUSE-04 and RUST-05 acceptance and the O-11 owner decision remain open.",
+      "record": "docs/RUNTIME_PACKAGES.md"
     }
   ]
 }
